@@ -126,6 +126,8 @@ public class FileService
                 ? Resource.Equipment(resInput.Id)
                 : Resource.Worker(resInput.Id);
 
+            resource = resource.WithName(string.IsNullOrEmpty(resInput.Name) ? resInput.Id : resInput.Name);
+
             if (!string.IsNullOrEmpty(resInput.Capability))
                 resource = resource.WithCapability(resInput.Capability);
 
@@ -265,6 +267,7 @@ public class FileService
             Resources = request.Resources.Select(r => new ResourceInputDto
             {
                 Id = r.Id,
+                Name = r.Name,
                 Type = r.Kind.ToString(),
                 Capability = r.Capabilities.FirstOrDefault() ?? "",
                 Efficiency = r.Efficiency
