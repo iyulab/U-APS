@@ -7,12 +7,10 @@
 ```
 ┌─────────────────────────────────────────────────────┐
 │                    SDK (C#)                         │
-│  ┌───────────────┐  ┌───────────────┐              │
-│  │   Handlers    │  │   Providers   │              │
-│  │  (Transform)  │  │  (Resolve)    │              │
-│  └───────┬───────┘  └───────┬───────┘              │
-│          │                  │                       │
-│          ▼                  ▼                       │
+│  ┌─────────────────────────────────────┐           │
+│  │   Models · Builders (Fluent API)    │           │
+│  └─────────────────┬───────────────────┘           │
+│                    ▼                                │
 │  ┌─────────────────────────────────────┐           │
 │  │     User-Friendly → Explicit Data   │           │
 │  └─────────────────┬───────────────────┘           │
@@ -76,7 +74,7 @@ WorkCalendar {
 - **User-Friendly Interface**: 직관적인 API
 - **Flexible Input**: 다양한 입력 형식 지원
 - **Transformation**: 사용자 입력 → Engine 명시 데이터
-- **Extensibility**: Handlers, Providers로 기능 확장
+- **Explicit inputs**: 외부 값(설비 상태 · 공휴일 · 재고)은 호출자가 요청 모델에 넣는다 — SDK 는 외부 시스템을 읽지 않는다
 
 ### 컴포넌트 구조
 
@@ -93,21 +91,6 @@ var calendar = Calendar.Create("Production")
     .WithHolidays(koreanHolidays2025);
 
 // SDK Handler가 변환 → Engine 데이터: 명시적 TimeWindow 배열
-```
-
-#### Providers (공급자)
-외부 데이터 소스와 연동하여 정보 제공
-
-```csharp
-public interface IHolidayProvider
-{
-    IEnumerable<DateOnly> GetHolidays(int year, string region);
-}
-
-public interface IEquipmentStatusProvider
-{
-    EquipmentStatus GetStatus(string equipmentId, DateTime at);
-}
 ```
 
 ---
@@ -265,26 +248,6 @@ public class RecurrenceHandler : ITimeWindowHandler
 }
 ```
 
-### Custom Provider
-
-```csharp
-public class MesEquipmentProvider : IEquipmentStatusProvider
-{
-    private readonly IMesClient _mes;
-
-    public EquipmentStatus GetStatus(string equipmentId, DateTime at)
-    {
-        var mesStatus = _mes.GetEquipmentStatus(equipmentId, at);
-        return new EquipmentStatus
-        {
-            IsAvailable = mesStatus.State == "RUNNING",
-            Efficiency = mesStatus.OEE / 100.0,
-            NextMaintenanceMs = ToUnixMs(mesStatus.NextPM)
-        };
-    }
-}
-```
-
 ---
 
 ## Benefits
@@ -298,5 +261,4 @@ public class MesEquipmentProvider : IEquipmentStatusProvider
 ### SDK
 - **사용성**: 직관적인 API로 생산성 향상
 - **유연성**: 다양한 입력 형식 지원
-- **확장성**: Handler/Provider로 무한 확장
 - **통합성**: 기존 시스템과 쉬운 연동
