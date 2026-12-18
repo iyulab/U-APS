@@ -15,7 +15,7 @@ published to a registry — it ships inside those packages.
 
 ### Changed
 
-- The engine builds on u-schedule 0.36, whose dispatching, feasibility checks and search decoding do less work per
+- The engine builds on u-schedule 0.37 and u-metaheur 0.20. Since u-schedule 0.36 its dispatching, feasibility checks and search decoding do less work per
   decision, so large requests schedule faster. Schedules are unchanged, with one exception: a request that needs two
   resources of the same type and has a single capacity-one resource of that type now leaves the second requirement
   unassigned instead of booking that resource twice.
