@@ -4,21 +4,25 @@
 #   powershell -File scripts/check-workbench-starts.ps1 [-Configuration Release]
 #
 # The page is read through WebView2's debugging port. WebView2 ignores the environment
-# variable that opens it when the process is elevated; there, set the machine policy
-# HKLM\Software\Policies\Microsoft\Edge\WebView2\AdditionalBrowserArguments for
-# UAPS.Workbench.exe and pass the same -Port (the CI job does).
-param([string]$Configuration = 'Debug', [int]$TimeoutSeconds = 60, [int]$Port = 0)
+# variable that opens it when the process is elevated, as a CI runner's is, and reads
+# machine policy instead -- set here on GitHub's throwaway runners only. On your own
+# machine run this from an ordinary (not elevated) shell.
+param([string]$Configuration = 'Debug', [int]$TimeoutSeconds = 60)
 $ErrorActionPreference = 'Stop'
 
 $bin = Join-Path $PSScriptRoot "../sdk/UAPS.Workbench/bin/$Configuration"
 $exe = Get-ChildItem $bin -Recurse -Filter UAPS.Workbench.exe | Select-Object -First 1
 if (-not $exe) { throw "UAPS.Workbench.exe is not under $bin -- build it first." }
 
-if ($Port -eq 0) {
-    $listener = [Net.Sockets.TcpListener]::new([Net.IPAddress]::Loopback, 0)
-    $listener.Start(); $Port = $listener.LocalEndpoint.Port; $listener.Stop()
+$listener = [Net.Sockets.TcpListener]::new([Net.IPAddress]::Loopback, 0)
+$listener.Start(); $port = $listener.LocalEndpoint.Port; $listener.Stop()
+$arguments = "--remote-debugging-port=$port"
+$env:WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS = $arguments
+if ($env:GITHUB_ACTIONS -eq 'true') {
+    $key = 'HKLM:\Software\Policies\Microsoft\Edge\WebView2\AdditionalBrowserArguments'
+    New-Item $key -Force | Out-Null
+    New-ItemProperty $key -Name UAPS.Workbench.exe -Value $arguments -Force | Out-Null
 }
-$env:WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS = "--remote-debugging-port=$Port"
 
 $app = Start-Process $exe.FullName -WorkingDirectory $exe.DirectoryName -PassThru
 try {
@@ -27,7 +31,7 @@ try {
     while ((Get-Date) -lt $deadline) {
         if ($app.HasExited) { throw "The Workbench exited with code $($app.ExitCode) before its page rendered." }
         try {
-            $page = (Invoke-RestMethod "http://127.0.0.1:$Port/json") | Where-Object type -eq 'page' | Select-Object -First 1
+            $page = (Invoke-RestMethod "http://127.0.0.1:$port/json") | Where-Object type -eq 'page' | Select-Object -First 1
             $socket = [Net.WebSockets.ClientWebSocket]::new()
             $none = [Threading.CancellationToken]::None
             [void]$socket.ConnectAsync($page.webSocketDebuggerUrl, $none).Wait(5000)

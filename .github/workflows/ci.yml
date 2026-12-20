@@ -172,12 +172,7 @@ jobs:
       - run: dotnet build UAPS.Workbench
         working-directory: sdk
       - name: Start it and wait for its page
-        # The runner is elevated, where WebView2 reads its arguments from machine policy only.
-        run: |
-          $key = 'HKLM:\Software\Policies\Microsoft\Edge\WebView2\AdditionalBrowserArguments'
-          New-Item $key -Force | Out-Null
-          New-ItemProperty $key -Name UAPS.Workbench.exe -Value '--remote-debugging-port=9377' | Out-Null
-          ./scripts/check-workbench-starts.ps1 -Port 9377
+        run: ./scripts/check-workbench-starts.ps1
 
   changelog:
     name: Changelog Entry
