@@ -53,7 +53,7 @@ public class SchedulerClient : IDisposable
                 };
             }
 
-            return ParseScheduleResult(resultJson);
+            return ParseScheduleResult(resultJson, request.StartTimeMs);
         }
         finally
         {
@@ -124,7 +124,7 @@ public class SchedulerClient : IDisposable
             return new ScheduleResult
             {
                 Success = response?.Success == true,
-                Schedule = response?.Result?.Schedule is { } s ? MapSchedule(s) : null,
+                Schedule = response?.Result?.Schedule is { } s ? MapSchedule(s, request.StartTimeMs) : null,
                 Error = response is null ? "Failed to deserialize response" : response.Error,
             };
         }
@@ -162,7 +162,7 @@ public class SchedulerClient : IDisposable
         return JsonSerializer.Serialize(requestDto, SchedulerJsonContext.Default.ScheduleRequestDto);
     }
 
-    private static ScheduleResult ParseScheduleResult(string resultJson)
+    private static ScheduleResult ParseScheduleResult(string resultJson, long startTimeMs)
     {
         var response = JsonSerializer.Deserialize(resultJson, SchedulerJsonContext.Default.ScheduleResponseDto);
         if (response == null)
@@ -177,12 +177,12 @@ public class SchedulerClient : IDisposable
         return new ScheduleResult
         {
             Success = response.Success,
-            Schedule = response.Schedule != null ? MapSchedule(response.Schedule) : null,
+            Schedule = response.Schedule != null ? MapSchedule(response.Schedule, startTimeMs) : null,
             Error = response.Error
         };
     }
 
-    private static Schedule MapSchedule(ScheduleDto dto)
+    private static Schedule MapSchedule(ScheduleDto dto, long startTimeMs)
     {
         return new Schedule
         {
@@ -202,7 +202,8 @@ public class SchedulerClient : IDisposable
                 Description = v.Message
             }).ToList(),
             Tasks = dto.Tasks.Select(MapTask).ToList(),
-            MakespanMs = dto.MakespanMs
+            MakespanMs = dto.MakespanMs,
+            StartTimeMs = startTimeMs
         };
     }
 
@@ -661,7 +662,18 @@ public class Schedule
     public List<Assignment> Assignments { get; set; } = [];
     public List<Violation> Violations { get; set; } = [];
     public List<ScheduleTask> Tasks { get; set; } = [];
+
+    /// <summary>
+    /// The instant the last work ends, on the clock of the request's <see cref="ScheduleRequest.StartTimeMs"/> —
+    /// for a plan that starts on a date, an epoch time. How long the plan takes is <see cref="DurationMs"/>.
+    /// </summary>
     public long MakespanMs { get; set; }
+
+    /// <summary>The instant the plan starts: the request's <see cref="ScheduleRequest.StartTimeMs"/>.</summary>
+    public long StartTimeMs { get; set; }
+
+    /// <summary>How long the plan takes, from its start to the end of the last work (0 for an empty plan).</summary>
+    public long DurationMs => Math.Max(MakespanMs - StartTimeMs, 0);
 
     public IEnumerable<Assignment> GetAssignmentsForResource(string resourceId) =>
         Assignments.Where(a => a.ResourceId == resourceId);

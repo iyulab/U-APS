@@ -26,8 +26,8 @@ public class JsonOutputWriter
         {
             Summary = new ScheduleSummary
             {
-                MakespanMs = schedule.MakespanMs,
-                MakespanMinutes = schedule.MakespanMs / 60000.0,
+                MakespanMs = schedule.DurationMs,
+                MakespanMinutes = schedule.DurationMs / 60000.0,
                 TotalAssignments = schedule.Assignments.Count,
                 TotalViolations = schedule.Violations.Count,
                 IsOnTime = schedule.IsOnTime()

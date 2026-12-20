@@ -38,7 +38,7 @@ public class KpiCalculator
     {
         return new SummaryKpi
         {
-            TotalMakespanMinutes = _schedule.MakespanMs / 60000.0,
+            TotalMakespanMinutes = _schedule.DurationMs / 60000.0,
             TotalJobCount = _jobs.Count,
             TotalOperationCount = _jobs.Sum(j => j.Operations.Count),
             TotalAssignmentCount = _schedule.Assignments.Count,
@@ -50,7 +50,7 @@ public class KpiCalculator
     private List<ResourceUtilizationKpi> CalculateResourceUtilization()
     {
         var result = new List<ResourceUtilizationKpi>();
-        if (_schedule.MakespanMs == 0) return result;
+        if (_schedule.DurationMs == 0) return result;
 
         foreach (var resource in _resources)
         {
@@ -66,8 +66,8 @@ public class KpiCalculator
                 TotalWorkMinutes = totalWorkMs / 60000.0,
                 SetupMinutes = setupMs / 60000.0,
                 ProcessMinutes = processMs / 60000.0,
-                IdleMinutes = (_schedule.MakespanMs - totalWorkMs) / 60000.0,
-                UtilizationPercent = Math.Round(totalWorkMs * 100.0 / _schedule.MakespanMs, 2),
+                IdleMinutes = (_schedule.DurationMs - totalWorkMs) / 60000.0,
+                UtilizationPercent = Math.Round(totalWorkMs * 100.0 / _schedule.DurationMs, 2),
                 AssignmentCount = assignments.Count
             });
         }
@@ -142,13 +142,13 @@ public class KpiCalculator
 
     private ThroughputKpi CalculateThroughputMetrics()
     {
-        if (_schedule.MakespanMs == 0 || _jobs.Count == 0)
+        if (_schedule.DurationMs == 0 || _jobs.Count == 0)
         {
             return new ThroughputKpi();
         }
 
         var totalQuantity = _jobs.Sum(j => j.Quantity);
-        var makespanHours = _schedule.MakespanMs / 3600000.0;
+        var makespanHours = _schedule.DurationMs / 3600000.0;
 
         // 흐름 시간 계산 (각 Job의 완료시간 - 시작시간)
         var flowTimes = new List<double>();
@@ -201,11 +201,11 @@ public class KpiCalculator
         score -= _schedule.Violations.Count * 5;
 
         // 자원 활용률 반영 (활용률 80% 이상이면 보너스)
-        if (_resources.Count > 0 && _schedule.MakespanMs > 0)
+        if (_resources.Count > 0 && _schedule.DurationMs > 0)
         {
             var avgUtilization = _schedule.Assignments
                 .GroupBy(a => a.ResourceId)
-                .Average(g => g.Sum(a => a.EndMs - a.StartMs) * 100.0 / _schedule.MakespanMs);
+                .Average(g => g.Sum(a => a.EndMs - a.StartMs) * 100.0 / _schedule.DurationMs);
 
             if (avgUtilization >= 80) score += 5;
             if (avgUtilization >= 90) score += 5;

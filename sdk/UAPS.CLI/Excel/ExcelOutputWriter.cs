@@ -30,7 +30,7 @@ public class ExcelOutputWriter
         sheet.Cell(1, 2).Value = "값";
 
         sheet.Cell(2, 1).Value = "총 Makespan (분)";
-        sheet.Cell(2, 2).Value = schedule.MakespanMs / 60000.0;
+        sheet.Cell(2, 2).Value = schedule.DurationMs / 60000.0;
 
         sheet.Cell(3, 1).Value = "총 작업 수";
         sheet.Cell(3, 2).Value = schedule.Assignments.Count;
@@ -204,7 +204,7 @@ public class ExcelOutputWriter
         // 기본 KPI 섹션
         WriteKpiSection(sheet, 3, "기본 성과 지표", new Dictionary<string, object>
         {
-            ["총 Makespan (분)"] = Math.Round(schedule.MakespanMs / 60000.0, 2),
+            ["총 Makespan (분)"] = Math.Round(schedule.DurationMs / 60000.0, 2),
             ["총 작업 수"] = schedule.Assignments.Count,
             ["총 Job 수"] = jobs.Count,
             ["납기 준수율 (%)"] = CalculateOnTimeRate(schedule, jobs)
@@ -271,7 +271,7 @@ public class ExcelOutputWriter
     private Dictionary<string, object> CalculateResourceUtilization(Schedule schedule)
     {
         var result = new Dictionary<string, object>();
-        if (schedule.Assignments.Count == 0 || schedule.MakespanMs == 0)
+        if (schedule.Assignments.Count == 0 || schedule.DurationMs == 0)
         {
             result["데이터 없음"] = "-";
             return result;
@@ -284,7 +284,7 @@ public class ExcelOutputWriter
         foreach (var group in byResource)
         {
             var totalWorkMs = group.Sum(a => a.EndMs - a.StartMs);
-            var utilization = Math.Round(totalWorkMs * 100.0 / schedule.MakespanMs, 1);
+            var utilization = Math.Round(totalWorkMs * 100.0 / schedule.DurationMs, 1);
             result[$"{group.Key} 활용률 (%)"] = utilization;
             totalUtilization += utilization;
             resourceCount++;

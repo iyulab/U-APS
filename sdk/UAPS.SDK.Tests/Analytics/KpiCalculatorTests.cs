@@ -299,4 +299,30 @@ public class KpiCalculatorTests
         dashboard.QualityMetrics.ScheduleQualityScore.Should().BeLessThan(100);
         dashboard.QualityMetrics.ScheduleQualityScore.Should().BeLessThanOrEqualTo(55);
     }
+
+    [Fact]
+    public void Kpis_do_not_depend_on_the_date_the_plan_starts()
+    {
+        static KpiDashboard Kpis(long start)
+        {
+            var request = new ScheduleRequest
+            {
+                StartTimeMs = start,
+                Jobs =
+                [
+                    Job.Create("J1").WithOperation(Operation.Create("O1", "J1", 1).WithTime(0, 3_600_000, 0).WithEquipment("M1")),
+                    Job.Create("J2").WithOperation(Operation.Create("O2", "J2", 1).WithTime(0, 1_800_000, 0).WithEquipment("M2")),
+                ],
+                Resources = [Resource.Equipment("M1"), Resource.Equipment("M2")],
+            };
+            using var client = new SchedulerClient();
+            return new KpiCalculator(client.Schedule(request).Schedule!, request.Jobs, request.Resources).Calculate();
+        }
+
+        var dated = Kpis(1_767_600_000_000);
+
+        dated.Should().BeEquivalentTo(Kpis(0));
+        dated.Summary.TotalMakespanMinutes.Should().Be(60);
+        dated.ResourceUtilization.Select(r => r.UtilizationPercent).Should().Equal(100, 50);
+    }
 }
