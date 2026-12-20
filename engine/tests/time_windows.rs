@@ -59,3 +59,38 @@ fn a_latest_bound_is_reported_as_not_applied() {
         .expect("schedules");
     assert_eq!(unfilled(&schedule), ["O1"]);
 }
+
+#[test]
+fn every_algorithm_starts_the_plan_when_it_is_asked_to() {
+    for algorithm in [
+        SchedulingAlgorithm::Simple,
+        SchedulingAlgorithm::GeneticAlgorithm,
+        SchedulingAlgorithm::Production,
+        SchedulingAlgorithm::Dynamic,
+        SchedulingAlgorithm::CpSat,
+        SchedulingAlgorithm::Auto,
+        SchedulingAlgorithm::Hybrid,
+    ] {
+        for start in [0, 1_767_600_000_000] {
+            let mut job = Job::new("J1").with_operation(op("O1", 1, 10));
+            // Released before the plan starts: the start still holds it.
+            job.earliest_start = chrono::DateTime::from_timestamp_millis(start / 2);
+            let job = job.with_operation(op("O2", 2, 10));
+            let mut engine = SchedulingEngine::new(EngineConfig {
+                algorithm,
+                ..EngineConfig::default()
+            });
+            let result = engine
+                .schedule(&[job], &[Resource::equipment("E1")], start)
+                .expect("schedules");
+            assert_eq!(start_of(&result.schedule, "O1"), start, "{algorithm:?}");
+            assert_eq!(
+                result.schedule.makespan_ms,
+                start + 20 * MINUTE,
+                "{algorithm:?}"
+            );
+            assert!(result.schedule.violations.is_empty(), "{algorithm:?}");
+            assert_eq!(result.kpi.average_utilization, 1.0, "{algorithm:?}");
+        }
+    }
+}

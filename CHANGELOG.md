@@ -25,6 +25,10 @@ published to a registry — it ships inside those packages.
 
 ### Fixed
 
+- Engine: a request with an `algorithm` (genetic, production, dynamic, CP-SAT, hybrid) and a `start_time_ms` starts
+  then. When the request was a plain flexible job shop, the plan started at zero. Only the default scheduler, which
+  the SDK and the CLI use, honoured it.
+- Engine: the KPIs of `SchedulingEngine` count from the plan's start, as the SDK's do.
 - CLI: `options.startTimeMs` in a JSON input is honoured. It was documented and read, but the schedule always
   started at zero.
 - SDK: the KPIs of a plan that starts on a date (`StartTimeMs` other than zero) count from that start. Makespan was

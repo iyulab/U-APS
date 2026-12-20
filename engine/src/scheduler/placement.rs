@@ -46,6 +46,26 @@ pub(super) fn search(
     })
 }
 
+/// `problem` with every task released no earlier than `start`. The models that
+/// take no start time of their own — the operation-sequence search, the exact
+/// solver, the check — would otherwise place or accept work from time zero,
+/// whatever the date the plan starts on.
+fn released_from(problem: &u_schedule::Problem, start: i64) -> u_schedule::Problem {
+    let tasks = problem
+        .tasks()
+        .iter()
+        .cloned()
+        .map(|mut t| {
+            if start > 0 {
+                t.release_time = Some(t.release_time.map_or(start, |r| r.max(start)));
+            }
+            t
+        })
+        .collect();
+    u_schedule::Problem::new(tasks, problem.resources().to_vec())
+        .expect("a later release leaves a stated problem well-formed")
+}
+
 /// Schedules `request` with u-schedule's operation-sequence genetic algorithm
 /// (`SchedulingGaProblem`: an operation-sequence and machine-assignment
 /// chromosome decoded into an active schedule, local search on the critical
@@ -61,8 +81,8 @@ pub(super) fn sequence_search(
 ) -> Result<Schedule, ScheduleError> {
     use u_metaheur::ga::GaRunner;
     use u_schedule::ga::SchedulingGaProblem;
-    place(request, |_, problem, _| {
-        let ga = SchedulingGaProblem::new(problem)
+    place(request, |_, problem, start| {
+        let ga = SchedulingGaProblem::new(&released_from(problem, start))
             .with_tardiness_weight(tardiness_weight)
             .expect("the engine's tardiness weight is in [0, 1]");
         let found = GaRunner::run(&ga, &config).map_err(ScheduleError::Settings)?;
@@ -128,6 +148,7 @@ pub(crate) fn exact(
     use u_schedule::cp::ScheduleCpBuilder;
     let mut solution = CpSolution::empty(SolverStatus::Unknown);
     let schedule = place(request, |_, problem, start| {
+        let problem = &released_from(problem, start);
         let builder = ScheduleCpBuilder::new(problem);
         // Room for every operation one after another on its slowest machine,
         // after the latest release.
@@ -190,6 +211,7 @@ pub(crate) fn breaks(
     let Ok(problem) = to_problem(request).problem else {
         return Vec::new();
     };
+    let problem = released_from(&problem, request.start_time_ms);
     let mut us = u_schedule::models::Schedule::new();
     for a in &schedule.assignments {
         if a.resource_id == "NONE" || a.resource_id.starts_with("OUTSOURCE:") {

@@ -345,7 +345,8 @@ impl SchedulingEngine {
 
         // 3. KPI 계산
         let kpi_start = Instant::now();
-        let horizon_ms = schedule.makespan_ms.max(1);
+        // `makespan_ms` is the instant the last work ends; the horizon is the time since the start.
+        let horizon_ms = (schedule.makespan_ms - start_time_ms).max(1);
         let kpi_calculator = KpiCalculator::new(horizon_ms);
         let kpi = kpi_calculator.calculate(&schedule, jobs);
         let kpi_time = kpi_start.elapsed().as_millis();
@@ -391,7 +392,7 @@ impl SchedulingEngine {
 
         // Analytics 실행
         let analytics_engine = AnalyticsEngine::new(AnalyticsConfig {
-            horizon_ms: result.schedule.makespan_ms.max(1),
+            horizon_ms: (result.schedule.makespan_ms - start_time_ms).max(1),
             ..Default::default()
         })
         .with_schedule(result.schedule.clone(), jobs.to_vec());

@@ -440,7 +440,6 @@ fn algorithms_on_random_requests() {
                 continue;
             };
             let schedule = result.schedule;
-            // The latest end (CP-SAT's `makespan_ms` is not on the same clock).
             let end = schedule.assignments.iter().map(|a| a.end_ms).max();
             makespan += end.map_or(0, |e| e - request.start_time_ms);
             let problem = uaps_engine::adapter::to_problem(&request)
