@@ -13,6 +13,8 @@ published to a registry — it ships inside those packages.
 
 ## [Unreleased]
 
+## [1.12.1] - 2026-12-21
+
 ### Fixed
 
 - CLI: an upgraded tool runs its own engine. The tool package cannot carry the engine, so the first run downloads it;
