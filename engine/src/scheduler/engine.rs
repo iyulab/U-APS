@@ -772,6 +772,7 @@ fn cp_unstated(jobs: &[Job], resources: &[Resource], config: &EngineConfig) -> V
             })
         }),
     );
+    note("transit times", ops().any(|o| o.transit_time_ms > 0));
     note(
         "daily work windows",
         ops().any(|o| o.daily_work_window.is_some()),

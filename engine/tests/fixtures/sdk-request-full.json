@@ -40,7 +40,8 @@
           "interruptible": true,
           "allow_parallel": false,
           "dependencies": [],
-          "requires_operator": true
+          "requires_operator": true,
+          "transit_time_ms": 0
         },
         {
           "id": "J1-2",
@@ -67,7 +68,8 @@
           "allow_parallel": false,
           "dependencies": [],
           "requires_operator": true,
-          "crew_id": "TEAM-A"
+          "crew_id": "TEAM-A",
+          "transit_time_ms": 0
         }
       ],
       "priority": 1,
@@ -118,7 +120,8 @@
           "dependencies": [
             "J1-2"
           ],
-          "requires_operator": true
+          "requires_operator": true,
+          "transit_time_ms": 0
         },
         {
           "id": "J2-2",
@@ -142,7 +145,8 @@
             "lead_time_ms": 86400000,
             "order_date_mode": "FromEarliestStart",
             "priority": 100
-          }
+          },
+          "transit_time_ms": 0
         }
       ],
       "priority": 2,

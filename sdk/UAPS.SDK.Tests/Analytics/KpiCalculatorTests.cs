@@ -325,4 +325,28 @@ public class KpiCalculatorTests
         dated.Summary.TotalMakespanMinutes.Should().Be(60);
         dated.ResourceUtilization.Select(r => r.UtilizationPercent).Should().Equal(100, 50);
     }
+
+    [Fact]
+    public void An_operation_outside_utilization_occupies_the_resource_but_is_not_counted()
+    {
+        var job = Job.Create("J1")
+            .WithOperation(Operation.Create("O1", "J1", 1).WithTime(0, 3_600_000, 0).WithEquipment("M1"))
+            .WithOperation(Operation.Create("O2", "J1", 2).WithTime(0, 3_600_000, 0).WithEquipment("M1"));
+        job.Operations[1].AffectsUtilization = false;
+        var schedule = new Schedule
+        {
+            Assignments =
+            [
+                new Assignment { OperationId = "O1", ResourceId = "M1", StartMs = 0, EndMs = 3_600_000 },
+                new Assignment { OperationId = "O2", ResourceId = "M1", StartMs = 3_600_000, EndMs = 7_200_000 },
+            ],
+            MakespanMs = 7_200_000,
+        };
+
+        var kpi = new KpiCalculator(schedule, [job], [Resource.Equipment("M1")]).Calculate().ResourceUtilization.Single();
+
+        kpi.UtilizationPercent.Should().Be(50);
+        kpi.TotalWorkMinutes.Should().Be(120);
+        kpi.IdleMinutes.Should().Be(0);
+    }
 }

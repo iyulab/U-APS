@@ -211,7 +211,7 @@ public class ExcelOutputWriter
         });
 
         // 자원 활용률 섹션
-        var resourceUtilization = CalculateResourceUtilization(schedule);
+        var resourceUtilization = CalculateResourceUtilization(schedule, jobs);
         WriteKpiSection(sheet, 9, "자원 활용률", resourceUtilization);
 
         // 납기 관련 KPI
@@ -268,7 +268,7 @@ public class ExcelOutputWriter
         return Math.Round(onTimeCount * 100.0 / jobs.Count, 1);
     }
 
-    private Dictionary<string, object> CalculateResourceUtilization(Schedule schedule)
+    private Dictionary<string, object> CalculateResourceUtilization(Schedule schedule, List<Job> jobs)
     {
         var result = new Dictionary<string, object>();
         if (schedule.Assignments.Count == 0 || schedule.DurationMs == 0)
@@ -277,13 +277,14 @@ public class ExcelOutputWriter
             return result;
         }
 
+        var outside = jobs.SelectMany(j => j.Operations).Where(o => !o.AffectsUtilization).Select(o => o.Id).ToHashSet();
         var byResource = schedule.Assignments.GroupBy(a => a.ResourceId);
         double totalUtilization = 0;
         int resourceCount = 0;
 
         foreach (var group in byResource)
         {
-            var totalWorkMs = group.Sum(a => a.EndMs - a.StartMs);
+            var totalWorkMs = group.Where(a => !outside.Contains(a.OperationId)).Sum(a => a.EndMs - a.StartMs);
             var utilization = Math.Round(totalWorkMs * 100.0 / schedule.DurationMs, 1);
             result[$"{group.Key} 활용률 (%)"] = utilization;
             totalUtilization += utilization;

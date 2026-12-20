@@ -11,13 +11,19 @@ public class KpiCalculator
     private readonly Schedule _schedule;
     private readonly List<Job> _jobs;
     private readonly List<Resource> _resources;
+    private readonly HashSet<string> _outsideUtilization;
 
     public KpiCalculator(Schedule schedule, List<Job> jobs, List<Resource> resources)
     {
         _schedule = schedule;
         _jobs = jobs;
         _resources = resources;
+        _outsideUtilization = [.. jobs.SelectMany(j => j.Operations).Where(o => !o.AffectsUtilization).Select(o => o.Id)];
     }
+
+    /// <summary>가동률에 세는 시간 — <see cref="Operation.AffectsUtilization"/> 이 <c>false</c> 인 공정은 뺀다.</summary>
+    private long UtilizedMs(IEnumerable<Assignment> assignments) =>
+        assignments.Where(a => !_outsideUtilization.Contains(a.OperationId)).Sum(a => a.EndMs - a.StartMs);
 
     /// <summary>
     /// 전체 KPI 대시보드 생성
@@ -67,7 +73,7 @@ public class KpiCalculator
                 SetupMinutes = setupMs / 60000.0,
                 ProcessMinutes = processMs / 60000.0,
                 IdleMinutes = (_schedule.DurationMs - totalWorkMs) / 60000.0,
-                UtilizationPercent = Math.Round(totalWorkMs * 100.0 / _schedule.DurationMs, 2),
+                UtilizationPercent = Math.Round(UtilizedMs(assignments) * 100.0 / _schedule.DurationMs, 2),
                 AssignmentCount = assignments.Count
             });
         }
@@ -205,7 +211,7 @@ public class KpiCalculator
         {
             var avgUtilization = _schedule.Assignments
                 .GroupBy(a => a.ResourceId)
-                .Average(g => g.Sum(a => a.EndMs - a.StartMs) * 100.0 / _schedule.DurationMs);
+                .Average(g => UtilizedMs(g) * 100.0 / _schedule.DurationMs);
 
             if (avgUtilization >= 80) score += 5;
             if (avgUtilization >= 90) score += 5;

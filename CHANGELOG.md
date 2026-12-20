@@ -25,6 +25,12 @@ published to a registry — it ships inside those packages.
 
 ### Fixed
 
+- SDK: `Operation.EarliestStart` holds the operation. It was listed as an engine property but never sent. With a time
+  window that has an earliest start too, the later of the two holds.
+- SDK: `Operation.AffectsUtilization = false` takes the operation out of the utilization figures (KPIs and the Excel
+  dashboard). It had no effect. The resource still counts as occupied.
+- `Operation.TransitTimeMs` is not applied to the schedule, and the result now says so in its violations. It was
+  dropped in silence.
 - Engine: a request with an `algorithm` (genetic, production, dynamic, CP-SAT, hybrid) and a `start_time_ms` starts
   then. When the request was a plain flexible job shop, the plan started at zero. Only the default scheduler, which
   the SDK and the CLI use, honoured it.

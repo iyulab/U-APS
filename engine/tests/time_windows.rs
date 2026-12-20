@@ -61,6 +61,26 @@ fn a_latest_bound_is_reported_as_not_applied() {
 }
 
 #[test]
+fn a_transit_time_to_a_following_operation_is_reported_as_not_applied() {
+    let moved = |id, sequence| {
+        let mut o = op(id, sequence, 10);
+        o.transit_time_ms = 5 * MINUTE;
+        o
+    };
+    // The last operation has nowhere to be moved to.
+    let job = Job::new("J1")
+        .with_operation(moved("O1", 1))
+        .with_operation(moved("O2", 2));
+    let schedule = SimpleScheduler::new()
+        .schedule(&ScheduleRequest::new(
+            vec![job],
+            vec![Resource::equipment("E1")],
+        ))
+        .expect("schedules");
+    assert_eq!(unfilled(&schedule), ["O1"]);
+}
+
+#[test]
 fn every_algorithm_starts_the_plan_when_it_is_asked_to() {
     for algorithm in [
         SchedulingAlgorithm::Simple,

@@ -338,6 +338,10 @@ pub struct Operation {
     pub interruptible: bool,
     /// 병렬 처리 가능 여부
     pub allow_parallel: bool,
+    /// 같은 작업의 다음 공정까지 옮기는 시간. 아직 배치에 반영되지 않는다 — 값이 있으면 결과의
+    /// 위반 목록이 그렇다고 말한다.
+    #[serde(default)]
+    pub transit_time_ms: i64,
     /// 분할 설정
     pub split_config: Option<SplitConfig>,
     /// 중첩 설정
@@ -388,6 +392,7 @@ impl Operation {
             is_splittable: false,
             interruptible: true,
             allow_parallel: false,
+            transit_time_ms: 0,
             split_config: None,
             overlap_config: None,
             requires_operator: true,

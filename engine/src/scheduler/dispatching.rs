@@ -758,6 +758,7 @@ mod tests {
                 is_splittable: false,
                 interruptible: true,
                 allow_parallel: false,
+                transit_time_ms: 0,
                 split_config: None,
                 overlap_config: None,
                 requires_operator: true,

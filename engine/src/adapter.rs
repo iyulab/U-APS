@@ -167,6 +167,15 @@ pub fn to_problem(request: &ScheduleRequest) -> Adapted {
                         format!("Operation {} has a time window with a latest start or an end bound; only its earliest start is applied", op.id),
                     ));
                 }
+                if op.transit_time_ms > 0 && job.operations.iter().any(|o| o.sequence > op.sequence) {
+                    unfilled.push((
+                        op.id.clone(),
+                        format!(
+                            "Operation {} has a transit time of {} ms to the next operation, which is not applied; that operation may start as soon as this one ends",
+                            op.id, op.transit_time_ms
+                        ),
+                    ));
+                }
                 // u-aps takes an operational crew whole, in place of the
                 // operation's worker requirements.
                 let mut crew = op

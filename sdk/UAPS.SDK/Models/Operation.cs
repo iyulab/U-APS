@@ -71,9 +71,20 @@ public class Operation
     /// </summary>
     public bool IsInterruptible { get; set; } = true;
     public bool AllowParallel { get; set; }
+    /// <summary>
+    /// 이 시각 전에는 시작하지 않는다. <see cref="TimeWindow"/> 의 <c>EarliestStartMs</c> 와 같은 뜻이고,
+    /// 둘 다 있으면 늦은 쪽이 선다.
+    /// </summary>
     public DateTime? EarliestStart { get; set; }
+    /// <summary>
+    /// 같은 작업의 다음 공정까지 옮기는 시간. 아직 배치에 반영되지 않는다 — 값이 있으면 결과의
+    /// <c>Violations</c> 가 그렇다고 말한다.
+    /// </summary>
     public long TransitTimeMs { get; set; }
     public List<string> Dependencies { get; set; } = [];
+    /// <summary>
+    /// 자원 가동률에 세는가(기본 <c>true</c>). <c>false</c> 면 자원은 차지하지만 KPI 의 가동률에서 빠진다.
+    /// </summary>
     public bool AffectsUtilization { get; set; } = true;
     /// <summary>
     /// 작업자 필요 여부 (false = 무인공정)
@@ -402,7 +413,8 @@ public class Operation
         RequiresOperator = RequiresOperator,
         CrewId = CrewId,
         OutsourcingConfig = OutsourcingConfig?.ToDto(),
-        TimeWindow = TimeWindow,
+        TransitTimeMs = TransitTimeMs,
+        TimeWindow = EngineTimeWindow(),
         PertDuration = PertDuration,
         DailyWorkWindow = DailyWorkWindow != null ? new DailyWorkWindowDto
         {
@@ -410,6 +422,22 @@ public class Operation
             EndMinute = DailyWorkWindow.EndMinute,
         } : null,
     };
+
+    /// <summary>The time window with <see cref="EarliestStart"/> in it: the later of the two starts.</summary>
+    private OperationTimeWindow? EngineTimeWindow()
+    {
+        if (EarliestStart is not { } start) return TimeWindow;
+        var startMs = new DateTimeOffset(start.ToUniversalTime()).ToUnixTimeMilliseconds();
+        return new OperationTimeWindow
+        {
+            EarliestStartMs = Math.Max(startMs, TimeWindow?.EarliestStartMs ?? startMs),
+            LatestStartMs = TimeWindow?.LatestStartMs,
+            EarliestEndMs = TimeWindow?.EarliestEndMs,
+            LatestEndMs = TimeWindow?.LatestEndMs,
+            IsHard = TimeWindow?.IsHard ?? true,
+            PenaltyPerMs = TimeWindow?.PenaltyPerMs ?? 0,
+        };
+    }
 
     /// <summary>
     /// 이 공정의 독립된 사본. 사본을 고쳐도 원본은 변하지 않는다.
@@ -457,6 +485,7 @@ public class OperationDto
     public bool RequiresOperator { get; set; } = true;
     public string? CrewId { get; set; }
     public OutsourcingConfigDto? OutsourcingConfig { get; set; }
+    public long TransitTimeMs { get; set; }
     public OperationTimeWindow? TimeWindow { get; set; }
     public PertDuration? PertDuration { get; set; }
     public DailyWorkWindowDto? DailyWorkWindow { get; set; }

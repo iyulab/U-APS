@@ -32,8 +32,8 @@
 | `overlap_config` | OverlapConfig? | 다음 공정이 이 공정의 `min_predecessor_completion` 비율 진행 뒤 시작 | 다음 공정은 이 공정보다 먼저 끝나지 않는다 · `transfer_batch_size` 는 읽지 않음 |
 | `allow_parallel` | bool | 병렬 처리 가능 | |
 | `earliest_start` | DateTime? | 시작 가능 시간 | |
-| `transit_time` | Duration | 다음 공정 이동시간 | |
-| `affects_utilization` | bool | 가동률 포함 여부 | |
+| `transit_time` | Duration | 다음 공정 이동시간 | 아직 배치에 반영되지 않는다 — 결과의 위반 목록이 알린다 |
+| `affects_utilization` | bool | 가동률 포함 여부 | `false` 면 자원은 차지하되 KPI 의 가동률에서 빠진다 |
 
 ### TimeVariance Structure
 
