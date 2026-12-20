@@ -148,7 +148,7 @@
                             <div class="kpi-cards">
                                 <div class="kpi-card primary">
                                     <span class="kpi-label">Makespan</span>
-                                    <span class="kpi-value">@FormatDuration(State.CurrentResult.Schedule.MakespanMs)</span>
+                                    <span class="kpi-value">@FormatDuration(State.CurrentResult.Schedule.DurationMs)</span>
                                 </div>
                                 <div class="kpi-card">
                                     <span class="kpi-label">Operations</span>
@@ -176,9 +176,9 @@
                                 @if (State.HasComparison)
                                 {
                                     <div class="comparison-summary">
-                                        <span>이전: @FormatDuration(State.PreviousResult?.Schedule?.MakespanMs ?? 0)</span>
+                                        <span>이전: @FormatDuration(State.PreviousResult?.Schedule?.DurationMs ?? 0)</span>
                                         <span class="arrow">→</span>
-                                        <span class="improved">현재: @FormatDuration(State.CurrentResult.Schedule.MakespanMs)</span>
+                                        <span class="improved">현재: @FormatDuration(State.CurrentResult.Schedule.DurationMs)</span>
                                     </div>
                                 }
                             </div>
@@ -251,7 +251,7 @@
                             </div>
                             <div class="gantt-info">
                                 <span class="rule-badge">@State.CurrentRule</span>
-                                <span class="makespan">Makespan: @FormatDuration(State.CurrentResult.Schedule.MakespanMs)</span>
+                                <span class="makespan">Makespan: @FormatDuration(State.CurrentResult.Schedule.DurationMs)</span>
                             </div>
                         </div>
                         <div class="gantt-view">
@@ -532,7 +532,6 @@
                 State.PreviousRule = State.CurrentRule;
             }
 
-            State.CurrentRequest.DispatchingConfig = State.DispatchingConfig;
             var result = await Task.Run(() => Scheduler.Execute(State.CurrentRequest));
             State.CurrentResult = result;
             State.CurrentRule = State.DispatchingConfig.PrimaryRule;
@@ -546,7 +545,7 @@
 
                 _activeTab = TabType.Dashboard;
                 NotificationService.Notify(NotificationSeverity.Success, "완료",
-                    $"Makespan: {FormatDuration(result.Schedule.MakespanMs)}");
+                    $"Makespan: {FormatDuration(result.Schedule.DurationMs)}");
             }
             else
             {
@@ -578,17 +577,9 @@
             try
             {
                 var request = await FileService.ImportJsonAsync(dialog.FileName);
-                if (request != null)
-                {
-                    State.CurrentRequest = request;
-                    State.CurrentFilePath = dialog.FileName;
-                    State.ClearResults();
-                    State.ClearHistory();
-                    State.HasUnsavedChanges = false;
-                    State.NotifyStateChanged();
-                    NotificationService.Notify(NotificationSeverity.Success, "Imported",
-                        $"{request.Jobs.Count} jobs, {request.Resources.Count} resources");
-                }
+                State.Load(request, dialog.FileName);
+                NotificationService.Notify(NotificationSeverity.Success, "Imported",
+                    $"{request.Jobs.Count} jobs, {request.Resources.Count} resources");
             }
             catch (Exception ex)
             {
@@ -635,16 +626,8 @@
             if (File.Exists(samplePath))
             {
                 var request = await FileService.ImportJsonAsync(samplePath);
-                if (request != null)
-                {
-                    State.CurrentRequest = request;
-                    State.CurrentFilePath = null;
-                    State.ClearResults();
-                    State.ClearHistory();
-                    State.HasUnsavedChanges = false;
-                    State.NotifyStateChanged();
-                    NotificationService.Notify(NotificationSeverity.Success, "Loaded", name);
-                }
+                State.Load(request, filePath: null);
+                NotificationService.Notify(NotificationSeverity.Success, "Loaded", name);
             }
             else
             {

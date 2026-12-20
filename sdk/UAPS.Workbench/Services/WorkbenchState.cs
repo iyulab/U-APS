@@ -50,12 +50,9 @@ public class WorkbenchState
     public bool HasComparison => PreviousResult?.Schedule != null && CurrentResult?.Schedule != null;
 
     /// <summary>
-    /// Currently selected dispatching configuration
+    /// The current request's dispatching configuration
     /// </summary>
-    public DispatchingConfig DispatchingConfig { get; set; } = new()
-    {
-        PrimaryRule = DispatchingRules.FIFO
-    };
+    public DispatchingConfig DispatchingConfig => CurrentRequest.DispatchingConfig ??= new();
 
     /// <summary>
     /// Path of the currently loaded file
@@ -250,6 +247,17 @@ public class WorkbenchState
     public void NotifyStateChanged()
     {
         HasUnsavedChanges = true;
+        OnStateChanged?.Invoke();
+    }
+
+    /// <summary>
+    /// Replace the request with one read from a file, with nothing yet changed
+    /// </summary>
+    public void Load(ScheduleRequest request, string? filePath)
+    {
+        Reset();
+        CurrentRequest = request;
+        CurrentFilePath = filePath;
         OnStateChanged?.Invoke();
     }
 
