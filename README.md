@@ -86,7 +86,7 @@ job.Operations.Add(
         .WithMaterial("MAT-001", 10.0)
 );
 
-var resource = Resource.CreateEquipment("M1", "Machine 1");
+var resource = Resource.Equipment("M1").WithName("Machine 1");
 
 var client = new SchedulerClient();
 var request = new ScheduleRequest

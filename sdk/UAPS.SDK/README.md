@@ -36,7 +36,7 @@ var client = new SchedulerClient();
 var result = client.Schedule(new ScheduleRequest
 {
     Jobs = [job],
-    Resources = [Resource.CreateEquipment("M1", "Machine 1")],
+    Resources = [Resource.Equipment("M1").WithName("Machine 1")],
     DispatchingConfig = new DispatchingConfig
     {
         PrimaryRule = "EDD",
