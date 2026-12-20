@@ -13,6 +13,8 @@ published to a registry — it ships inside those packages.
 
 ## [Unreleased]
 
+## [1.12.0] - 2026-12-21
+
 ### Added
 
 - SDK: `ScheduleRequestJson` writes a `ScheduleRequest` as a JSON file and reads it back as the same request —
