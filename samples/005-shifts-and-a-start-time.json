@@ -1,0 +1,33 @@
+{
+  "jobs": [
+    {
+      "id": "JOB-1",
+      "operations": [
+        {
+          "id": "OP-1",
+          "sequence": 1,
+          "processMs": 7200000,
+          "requiredResources": [{ "resourceType": "Equipment", "candidates": ["PRESS-1"] }]
+        }
+      ]
+    }
+  ],
+  "resources": [
+    { "id": "PRESS-1", "name": "Press 1", "type": "Equipment", "calendarId": "DAY" }
+  ],
+  "calendars": [
+    {
+      "id": "DAY",
+      "shifts": [
+        {
+          "name": "Day",
+          "start": { "hour": 8, "minute": 0 },
+          "end": { "hour": 17, "minute": 0 },
+          "days": ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday"]
+        }
+      ],
+      "breaks": [{ "start": { "hour": 12, "minute": 0 }, "end": { "hour": 13, "minute": 0 } }]
+    }
+  ],
+  "options": { "startTimeMs": 1767974400000 }
+}

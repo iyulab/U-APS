@@ -131,28 +131,28 @@ class Program
             // 1. 입력 파싱 (형식 자동 감지)
             Console.WriteLine("Parsing input file...");
             var inputExt = Path.GetExtension(inputPath).ToLowerInvariant();
-            List<Job> jobs;
-            List<Resource> resources;
+            ScheduleRequest request;
 
             if (inputExt == ".json")
             {
-                var parser = new JsonInputParser();
-                (jobs, resources) = parser.Parse(inputPath);
+                request = new JsonInputParser().Parse(inputPath);
             }
             else if (inputExt == ".tsv")
             {
                 var parser = new TsvInputParser();
-                (jobs, resources) = parser.ParseFile(inputPath);
+                var (jobs, resources) = parser.ParseFile(inputPath);
+                request = new ScheduleRequest { Jobs = jobs, Resources = resources };
             }
             else
             {
                 var parser = new ExcelInputParser();
-                (jobs, resources) = parser.Parse(inputPath);
+                var (jobs, resources) = parser.Parse(inputPath);
+                request = new ScheduleRequest { Jobs = jobs, Resources = resources };
             }
 
-            Console.WriteLine($"  - Jobs: {jobs.Count}");
-            Console.WriteLine($"  - Operations: {jobs.Sum(j => j.Operations.Count)}");
-            Console.WriteLine($"  - Resources: {resources.Count}");
+            Console.WriteLine($"  - Jobs: {request.Jobs.Count}");
+            Console.WriteLine($"  - Operations: {request.Jobs.Sum(j => j.Operations.Count)}");
+            Console.WriteLine($"  - Resources: {request.Resources.Count}");
             Console.WriteLine();
 
             // 2. 스케줄링 실행
@@ -161,9 +161,8 @@ class Program
 
             {
                 var client = new SchedulerClient();
-                var request = new ScheduleRequest { Jobs = jobs, Resources = resources };
 
-                // Dispatching 설정 적용 (strategy 우선)
+                // Dispatching 설정 적용 (strategy 우선) — 명령줄이 입력 파일의 dispatchingConfig 보다 앞선다
                 if (strategyConfig != null)
                 {
                     request.DispatchingConfig = new DispatchingConfig
@@ -190,7 +189,7 @@ class Program
                 schedule = result.Schedule;
             }
 
-            Console.WriteLine($"  - Makespan: {schedule.MakespanMs / 60000.0:F1} minutes");
+            Console.WriteLine($"  - Makespan: {schedule.DurationMs / 60000.0:F1} minutes");
             Console.WriteLine($"  - Assignments: {schedule.Assignments.Count}");
             Console.WriteLine($"  - On Time: {(schedule.IsOnTime() ? "Yes" : "No")}");
             Console.WriteLine($"  - Violations: {schedule.Violations.Count}");
@@ -203,7 +202,7 @@ class Program
             if (outputExt == ".json")
             {
                 var writer = new JsonOutputWriter();
-                writer.Write(schedule, jobs, outputPath);
+                writer.Write(schedule, request.Jobs, outputPath);
             }
             else if (outputExt == ".tsv")
             {
@@ -213,7 +212,7 @@ class Program
             else
             {
                 var writer = new ExcelOutputWriter();
-                writer.Write(schedule, jobs, outputPath);
+                writer.Write(schedule, request.Jobs, outputPath);
             }
 
             Console.WriteLine();

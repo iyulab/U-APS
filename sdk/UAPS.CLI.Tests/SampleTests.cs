@@ -17,16 +17,15 @@ public class SampleTests
 
     private static (Schedule Schedule, List<UAPS.SDK.Models.Job> Jobs) Run(string name, string? rule = null)
     {
-        var (jobs, resources) = new JsonInputParser().Parse(Sample(name));
+        var request = new JsonInputParser().Parse(Sample(name));
         using var client = new SchedulerClient();
-        var request = new ScheduleRequest { Jobs = jobs, Resources = resources };
         if (rule != null)
         {
             request.DispatchingConfig = new DispatchingConfig { PrimaryRule = rule };
         }
         var result = client.Schedule(request);
         result.Success.Should().BeTrue(result.Error);
-        return (result.Schedule!, jobs);
+        return (result.Schedule!, request.Jobs);
     }
 
     public static TheoryData<string> Samples()
@@ -87,5 +86,34 @@ public class SampleTests
         byResource["MILL-NEW"].Should().Match<Assignment>(a => a.StartMs == 0 && a.EndMs == 300_000);
         byResource["MILL-OLD"].Should().Match<Assignment>(a => a.StartMs == 0 && a.EndMs == 600_000);
         schedule.MakespanMs.Should().Be(600_000);
+    }
+
+    [Fact]
+    public void Sample_005_waits_out_the_shift_end_and_the_weekend()
+    {
+        var (schedule, _) = Run("005-shifts-and-a-start-time.json");
+        var work = schedule.Assignments.Should().ContainSingle().Subject;
+        DateTimeOffset.FromUnixTimeMilliseconds(work.StartMs).Should().Be(new DateTimeOffset(2026, 1, 9, 16, 0, 0, TimeSpan.Zero));
+        DateTimeOffset.FromUnixTimeMilliseconds(work.EndMs).Should().Be(new DateTimeOffset(2026, 1, 12, 9, 0, 0, TimeSpan.Zero));
+    }
+
+    [Fact]
+    public void A_key_the_format_does_not_have_is_named_on_standard_error()
+    {
+        var path = Path.GetTempFileName();
+        var standardError = Console.Error;
+        var said = new StringWriter();
+        try
+        {
+            File.WriteAllText(path, """{ "jobs": [{ "id": "J1", "colour": "red" }] }""");
+            Console.SetError(said);
+            new JsonInputParser().Parse(path).Jobs.Should().ContainSingle();
+        }
+        finally
+        {
+            Console.SetError(standardError);
+            File.Delete(path);
+        }
+        said.ToString().Should().Contain("$.jobs[0].colour");
     }
 }

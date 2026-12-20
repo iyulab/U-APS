@@ -132,6 +132,8 @@ public class CertificationMatrix
 {
     private readonly List<Certification> _certifications = new();
 
+    internal IReadOnlyList<Certification> Certifications => _certifications;
+
     /// <summary>
     /// 인증 추가
     /// </summary>

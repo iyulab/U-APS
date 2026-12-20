@@ -29,8 +29,8 @@ public class SimulationRunner
         try
         {
             // 1. Load input
-            var (jobs, resources) = LoadInput(inputPath);
-            _session = SimulationSession.Create(jobs, resources);
+            var request = LoadInput(inputPath);
+            _session = SimulationSession.Create(request);
 
             var asIs = _session.CurrentSchedule
                 ?? throw new InvalidOperationException("Failed to create baseline schedule");
@@ -58,7 +58,7 @@ public class SimulationRunner
             Console.WriteLine();
 
             // 5. Export
-            ExportComparison(outputPath, asIs, toBe, comparison, jobs);
+            ExportComparison(outputPath, asIs, toBe, comparison, request.Jobs);
 
             Console.WriteLine($"✅ Results saved to: {outputPath}");
             return 0;
@@ -84,8 +84,8 @@ public class SimulationRunner
             _inputPath = inputPath;
 
             // Load input
-            var (jobs, resources) = LoadInput(inputPath);
-            _session = SimulationSession.Create(jobs, resources);
+            var request = LoadInput(inputPath);
+            _session = SimulationSession.Create(request);
 
             var asIs = _session.CurrentSchedule;
             if (asIs != null)
@@ -359,20 +359,20 @@ public class SimulationRunner
         Console.WriteLine($"✅ Exported to: {outputPath}");
     }
 
-    private (List<Job>, List<Resource>) LoadInput(string path)
+    private static ScheduleRequest LoadInput(string path)
     {
         Console.WriteLine("Loading input file...");
         var ext = Path.GetExtension(path).ToLowerInvariant();
 
         if (ext == ".json")
         {
-            var parser = new JsonInputParser();
-            return parser.Parse(path);
+            return new JsonInputParser().Parse(path);
         }
         else
         {
             var parser = new ExcelInputParser();
-            return parser.Parse(path);
+            var (jobs, resources) = parser.Parse(path);
+            return new ScheduleRequest { Jobs = jobs, Resources = resources };
         }
     }
 
@@ -442,7 +442,7 @@ public class SimulationRunner
 
     private void PrintScheduleSummary(Schedule schedule)
     {
-        Console.WriteLine($"   Makespan:    {schedule.MakespanMs / 60000.0:F1} minutes");
+        Console.WriteLine($"   Makespan:    {schedule.DurationMs / 60000.0:F1} minutes");
         Console.WriteLine($"   Assignments: {schedule.Assignments.Count}");
         Console.WriteLine($"   Violations:  {schedule.Violations.Count}");
     }
@@ -492,15 +492,15 @@ public class SimulationRunner
         {
             asIs = new
             {
-                makespanMs = asIs.MakespanMs,
-                makespanMinutes = asIs.MakespanMs / 60000.0,
+                makespanMs = asIs.DurationMs,
+                makespanMinutes = asIs.DurationMs / 60000.0,
                 assignments = asIs.Assignments.Count,
                 violations = asIs.Violations.Count
             },
             toBe = new
             {
-                makespanMs = toBe.MakespanMs,
-                makespanMinutes = toBe.MakespanMs / 60000.0,
+                makespanMs = toBe.DurationMs,
+                makespanMinutes = toBe.DurationMs / 60000.0,
                 assignments = toBe.Assignments.Count,
                 violations = toBe.Violations.Count
             },
@@ -539,8 +539,8 @@ public class SimulationRunner
         kpiSheet.Cell(1, 4).Value = "변화";
 
         kpiSheet.Cell(2, 1).Value = "Makespan (분)";
-        kpiSheet.Cell(2, 2).Value = asIs.MakespanMs / 60000.0;
-        kpiSheet.Cell(2, 3).Value = toBe.MakespanMs / 60000.0;
+        kpiSheet.Cell(2, 2).Value = asIs.DurationMs / 60000.0;
+        kpiSheet.Cell(2, 3).Value = toBe.DurationMs / 60000.0;
         kpiSheet.Cell(2, 4).Value = comparison.MakespanDeltaMinutes;
 
         kpiSheet.Cell(3, 1).Value = "할당 수";

@@ -170,28 +170,28 @@
       "id": "EQP-001",
       "name": "Cutting/Drilling Machine 1",
       "type": "Equipment",
-      "capability": "Cutting,Drilling",
+      "capabilities": ["Cutting", "Drilling"],
       "efficiency": 1.0
     },
     {
       "id": "EQP-002",
       "name": "Cutting Machine 2",
       "type": "Equipment",
-      "capability": "Cutting",
+      "capabilities": ["Cutting"],
       "efficiency": 0.9
     },
     {
       "id": "EQP-003",
       "name": "Assembly Station",
       "type": "Equipment",
-      "capability": "Assembly",
+      "capabilities": ["Assembly"],
       "efficiency": 1.0
     },
     {
       "id": "WRK-001",
       "name": "Multi-skilled Operator",
       "type": "Worker",
-      "capability": "Cutting,Drilling,Assembly",
+      "capabilities": ["Cutting", "Drilling", "Assembly"],
       "efficiency": 1.0,
       "calendarId": "CAL-DAY"
     },
@@ -199,7 +199,7 @@
       "id": "WRK-002",
       "name": "Operator 2",
       "type": "Worker",
-      "capability": "Cutting,Assembly",
+      "capabilities": ["Cutting", "Assembly"],
       "efficiency": 0.85,
       "calendarId": "CAL-DAY"
     },
@@ -207,7 +207,7 @@
       "id": "WRK-003",
       "name": "Assembly Specialist",
       "type": "Worker",
-      "capability": "Assembly",
+      "capabilities": ["Assembly"],
       "efficiency": 1.0,
       "calendarId": "CAL-DAY"
     }
@@ -234,22 +234,21 @@
       {
         "resourceId": "EQP-001",
         "entries": [
-          { "fromProduct": "Product-A", "toProduct": "Product-B", "setupTimeMs": 600000 },
-          { "fromProduct": "Product-B", "toProduct": "Product-A", "setupTimeMs": 600000 }
+          { "fromProduct": "Product-A", "toProduct": "Product-B", "setupMs": 600000 },
+          { "fromProduct": "Product-B", "toProduct": "Product-A", "setupMs": 600000 }
         ]
       },
       {
         "resourceId": "EQP-002",
         "entries": [
-          { "fromProduct": "Product-A", "toProduct": "Product-B", "setupTimeMs": 480000 },
-          { "fromProduct": "Product-B", "toProduct": "Product-A", "setupTimeMs": 480000 }
+          { "fromProduct": "Product-A", "toProduct": "Product-B", "setupMs": 480000 },
+          { "fromProduct": "Product-B", "toProduct": "Product-A", "setupMs": 480000 }
         ]
       }
     ]
   },
   "options": {
-    "startTimeMs": 0,
-    "algorithm": "dispatching"
+    "startTimeMs": 0
   },
   "dispatchingConfig": {
     "primaryRule": "SPT"

@@ -13,6 +13,26 @@ published to a registry — it ships inside those packages.
 
 ## [Unreleased]
 
+### Added
+
+- SDK: `ScheduleRequestJson` writes a `ScheduleRequest` as a JSON file and reads it back as the same request —
+  every section and field, including the names and codes the engine does not use and a calendar's time zone. It is
+  the format `uaps` reads. `Read` refuses a key the format does not have, naming its place; a second overload
+  reports such keys and reads the rest.
+- CLI: a JSON input can hold every part of a request — calendars, setup matrices, skills, certifications, crews,
+  materials, outsourcing, a dispatching rule, and all fields of jobs, operations and resources. The keys are listed
+  in `samples/README.md`. Files that were valid before still are.
+
+### Fixed
+
+- CLI: `options.startTimeMs` in a JSON input is honoured. It was documented and read, but the schedule always
+  started at zero.
+- SDK: the KPIs of a plan that starts on a date (`StartTimeMs` other than zero) count from that start. Makespan was
+  measured from 1970, so utilization and throughput came out near zero. `Schedule.StartTimeMs` and
+  `Schedule.DurationMs` are new; `Schedule.MakespanMs` is still the instant the last work ends.
+- CLI: a key in a JSON input that the format does not have is named on standard error. It was skipped in silence,
+  so a misspelled field changed the plan without a word.
+
 ### Changed
 
 - The engine builds on u-schedule 0.37 and u-metaheur 0.20. Since u-schedule 0.36 its dispatching, feasibility checks and search decoding do less work per
