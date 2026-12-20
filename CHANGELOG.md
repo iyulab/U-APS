@@ -13,6 +13,14 @@ published to a registry — it ships inside those packages.
 
 ## [Unreleased]
 
+### Fixed
+
+- CLI: an upgraded tool runs its own engine. The tool package cannot carry the engine, so the first run downloads it;
+  the copy was kept without its version, and every later version of the tool went on using it. A tool installed
+  before therefore kept its old schedules and KPIs after an upgrade. The engine is now kept per version, and the one
+  downloaded is the version's own, not the latest release. Each version needs the network on its first run.
+- CLI: `uaps update` no longer replaces the engine under the version that is running.
+
 ## [1.12.0] - 2026-12-21
 
 ### Added

@@ -237,7 +237,7 @@ class Program
         Console.WriteLine("  uaps simulate <input>                        Interactive simulation");
         Console.WriteLine("  uaps simulate <input> --script <changes.json> --output <out.xlsx>");
         Console.WriteLine("                                               Batch simulation");
-        Console.WriteLine("  uaps update                                  Update CLI and native library");
+        Console.WriteLine("  uaps update                                  Update the CLI, with its engine");
         Console.WriteLine("  uaps version                                 Show version");
         Console.WriteLine("  uaps help                                    Show this help");
         Console.WriteLine("  uaps rules                                   List available dispatching rules");
@@ -426,21 +426,12 @@ class Program
             if (currentVersion == latestVersion)
             {
                 Console.WriteLine("Already up to date!");
-                Console.WriteLine();
-
-                // Still update native library
-                Console.WriteLine("Updating native library...");
-                await UpdateNativeLibraryAsync(httpClient, latestVersion);
                 return 0;
             }
 
             // Update CLI
             Console.WriteLine("Updating CLI...");
             await UpdateCliAsync(httpClient, latestVersion);
-
-            // Update native library
-            Console.WriteLine("Updating native library...");
-            await UpdateNativeLibraryAsync(httpClient, latestVersion);
 
             Console.WriteLine();
             Console.WriteLine($"Updated to version {latestVersion}!");
@@ -526,43 +517,5 @@ class Program
         {
             if (File.Exists(tempFile)) File.Delete(tempFile);
         }
-    }
-
-    static async Task UpdateNativeLibraryAsync(HttpClient httpClient, string version)
-    {
-        var rid = NativeLoader.GetRuntimeIdentifier();
-        var fileName = rid switch
-        {
-            "win-x64" or "win-x86" or "win-arm64" => $"uaps_engine-{rid}.dll",
-            "linux-x64" or "linux-arm64" => $"uaps_engine-{rid}.so",
-            "osx-x64" or "osx-arm64" => $"uaps_engine-{rid}.dylib",
-            _ => throw new PlatformNotSupportedException($"Unsupported: {rid}")
-        };
-
-        var downloadUrl = $"https://github.com/{GitHubRepo}/releases/download/v{version}/{fileName}";
-        var targetPath = NativeLoader.GetLibraryPath();
-
-        Console.WriteLine($"  Downloading {fileName}...");
-
-        using var response = await httpClient.GetAsync(downloadUrl, HttpCompletionOption.ResponseHeadersRead);
-        response.EnsureSuccessStatusCode();
-
-        var tempPath = targetPath + ".tmp";
-        await using (var fileStream = new FileStream(tempPath, FileMode.Create))
-        {
-            await response.Content.CopyToAsync(fileStream);
-        }
-
-        File.Move(tempPath, targetPath, overwrite: true);
-
-        // Set executable permission on Unix
-        if (!RuntimeInformation.IsOSPlatform(OSPlatform.Windows))
-        {
-            File.SetUnixFileMode(targetPath, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute |
-                                              UnixFileMode.GroupRead | UnixFileMode.GroupExecute |
-                                              UnixFileMode.OtherRead | UnixFileMode.OtherExecute);
-        }
-
-        Console.WriteLine($"  Native library updated: {targetPath}");
     }
 }

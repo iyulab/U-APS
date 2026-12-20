@@ -26,7 +26,7 @@ internal static partial class NativeInterop
             return handle;
 
         // Try loading from NativeLoader path
-        var customPath = NativeLoader.GetLibraryPath();
+        var customPath = NativeLoader.LoadedLibraryPath;
         if (File.Exists(customPath) && NativeLibrary.TryLoad(customPath, out handle))
             return handle;
 

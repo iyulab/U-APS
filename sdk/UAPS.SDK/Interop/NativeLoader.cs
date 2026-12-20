@@ -22,7 +22,8 @@ namespace UAPS.SDK.Interop;
 ///   runtimes/ assets do not travel with it across the ProjectReference, and standard
 ///   resolution therefore fails on every platform. For that install path the download is
 ///   not a rare fallback but the normal first run, which is why it needs network access
-///   once. Later runs load the cached copy from <see cref="GetLibraryDirectory"/>.</description></item>
+///   once. Later runs load the cached copy from <see cref="GetLibraryPath"/> — one per version, so
+///   an upgraded tool downloads its own engine instead of running the one before it.</description></item>
 /// </list>
 /// </remarks>
 public static class NativeLoader
@@ -32,12 +33,12 @@ public static class NativeLoader
 
     private static readonly object _lock = new();
     private static bool _initialized;
-    private static string? _libraryPath;
+    private static string? _loadedVersion;
 
     /// <summary>
     /// Ensure native library is available. Downloads if not present.
     /// </summary>
-    /// <param name="version">Specific version to download (e.g., "0.1.0"). If null, uses latest.</param>
+    /// <param name="version">Specific version to download (e.g., "0.1.0"). If null, the version of this SDK, which is the engine it was built against.</param>
     /// <param name="cancellationToken">Cancellation token</param>
     public static async Task EnsureLoadedAsync(string? version = null, CancellationToken cancellationToken = default)
     {
@@ -53,10 +54,8 @@ public static class NativeLoader
                 return;
             }
 
-            var libraryPath = GetLibraryPath();
-            if (File.Exists(libraryPath))
+            if (TryUseCached(version))
             {
-                _libraryPath = libraryPath;
                 _initialized = true;
                 return;
             }
@@ -67,7 +66,7 @@ public static class NativeLoader
 
         lock (_lock)
         {
-            _libraryPath = GetLibraryPath();
+            _loadedVersion = version;
             _initialized = true;
         }
     }
@@ -89,10 +88,8 @@ public static class NativeLoader
                 return;
             }
 
-            var libraryPath = GetLibraryPath();
-            if (File.Exists(libraryPath))
+            if (TryUseCached(version))
             {
-                _libraryPath = libraryPath;
                 _initialized = true;
                 return;
             }
@@ -103,10 +100,21 @@ public static class NativeLoader
 
         lock (_lock)
         {
-            _libraryPath = GetLibraryPath();
+            _loadedVersion = version;
             _initialized = true;
         }
     }
+
+    /// <summary>Takes the downloaded engine of <paramref name="version"/>, if there is one. Caller must hold <see cref="_lock"/>.</summary>
+    private static bool TryUseCached(string? version)
+    {
+        if (!File.Exists(GetLibraryPath(version))) return false;
+        _loadedVersion = version;
+        return true;
+    }
+
+    /// <summary>The downloaded engine to load: of the version asked for, else of this SDK.</summary>
+    internal static string LoadedLibraryPath => GetLibraryPath(_loadedVersion);
 
     /// <summary>
     /// Checks whether the engine binary resolves via the runtime's standard native-library
@@ -124,14 +132,12 @@ public static class NativeLoader
     }
 
     /// <summary>
-    /// Get the expected library path for current platform
+    /// Where a downloaded engine is kept on this machine: <c>UAPS/native/{version}/</c> under the user's local
+    /// application data. Each version has its own, since an SDK and the engine of another version disagree.
     /// </summary>
-    public static string GetLibraryPath()
-    {
-        var baseDir = GetLibraryDirectory();
-        var fileName = GetLibraryFileName();
-        return Path.Combine(baseDir, fileName);
-    }
+    /// <param name="version">The engine's version. If null, the version of this SDK.</param>
+    public static string GetLibraryPath(string? version = null) =>
+        Path.Combine(GetLibraryDirectory(version), GetLibraryFileName());
 
     /// <summary>
     /// Get the runtime identifier for current platform
@@ -156,12 +162,11 @@ public static class NativeLoader
         throw new PlatformNotSupportedException($"Unsupported OS: {RuntimeInformation.OSDescription}");
     }
 
-    private static string GetLibraryDirectory()
+    private static string GetLibraryDirectory(string? version)
     {
         // Use local app data for downloaded libraries
         var appData = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
-        var uapsDir = Path.Combine(appData, "UAPS", "native");
-        Directory.CreateDirectory(uapsDir);
+        var uapsDir = Path.Combine(appData, "UAPS", "native", VersionOrOwn(version));
         return uapsDir;
     }
 
@@ -182,7 +187,7 @@ public static class NativeLoader
         var rid = GetRuntimeIdentifier();
         var fileName = GetDownloadFileName(rid);
         var url = GetDownloadUrl(version, fileName);
-        var targetPath = GetLibraryPath();
+        var targetPath = GetLibraryPath(version);
 
         using var httpClient = new HttpClient();
         httpClient.DefaultRequestHeaders.UserAgent.Add(new ProductInfoHeaderValue("UAPS-SDK", GetSdkVersion()));
@@ -198,6 +203,7 @@ public static class NativeLoader
             using var response = await httpClient.GetAsync(url, HttpCompletionOption.ResponseHeadersRead, cancellationToken);
             response.EnsureSuccessStatusCode();
 
+            Directory.CreateDirectory(Path.GetDirectoryName(targetPath)!);
             var tempPath = targetPath + ".tmp";
             await using (var fileStream = new FileStream(tempPath, FileMode.Create, FileAccess.Write, FileShare.None))
             {
@@ -219,14 +225,14 @@ public static class NativeLoader
         }
         catch (HttpRequestException ex)
         {
-            throw new InvalidOperationException(DownloadFailureMessage(rid, fileName, url), ex);
+            throw new InvalidOperationException(DownloadFailureMessage(rid, fileName, url, targetPath), ex);
         }
         catch (TaskCanceledException ex) when (!cancellationToken.IsCancellationRequested)
         {
             // HttpClient reports its own timeout as a cancellation rather than an
             // HttpRequestException, so without this the offline case — the one this
             // message exists for — would surface as a bare "A task was canceled".
-            throw new InvalidOperationException(DownloadFailureMessage(rid, fileName, url), ex);
+            throw new InvalidOperationException(DownloadFailureMessage(rid, fileName, url, targetPath), ex);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
@@ -245,16 +251,16 @@ public static class NativeLoader
     /// download was attempted at all, and the two ways out. Reached most often when the
     /// UAPS.CLI dotnet tool runs for the first time without network access.
     /// </summary>
-    private static string DownloadFailureMessage(string rid, string fileName, string url) =>
+    private static string DownloadFailureMessage(string rid, string fileName, string url, string targetPath) =>
         $"Could not obtain the UAPS native engine for {rid}. It was not found in the " +
-        $"application's own directory or in {GetLibraryDirectory()}, so it was downloaded " +
+        $"application's own directory or in {Path.GetDirectoryName(targetPath)}, so it was downloaded " +
         $"from {url} — and that download failed." + Environment.NewLine +
         $"The engine ships inside the UAPS.SDK package, but a dotnet tool package such as " +
         $"UAPS.CLI is runtime-identifier neutral and cannot carry it, so the first run of the " +
-        $"tool needs network access once. Later runs reuse the downloaded copy." +
+        $"tool needs network access once per version. Later runs reuse the downloaded copy." +
         Environment.NewLine +
         $"To resolve: connect to the network and run again, or download {fileName} from " +
-        $"https://github.com/{GitHubRepo}/releases and place it at {GetLibraryPath()}.";
+        $"https://github.com/{GitHubRepo}/releases and place it at {targetPath}.";
 
     /// <summary>
     /// Explains an engine download that reached this machine but could not be stored.
@@ -268,7 +274,7 @@ public static class NativeLoader
         $"The download itself succeeded, so this is not a network problem: the directory " +
         $"is read-only or full, or another process is holding the existing file open." +
         Environment.NewLine +
-        $"To resolve: make {GetLibraryDirectory()} writable and run again, close any process " +
+        $"To resolve: make {Path.GetDirectoryName(targetPath)} writable and run again, close any process " +
         $"still using the engine, or set the application's own directory up with the engine " +
         $"binary so no download is attempted.";
 
@@ -283,14 +289,11 @@ public static class NativeLoader
         };
     }
 
-    private static string GetDownloadUrl(string? version, string fileName)
-    {
-        if (string.IsNullOrEmpty(version))
-        {
-            return $"https://github.com/{GitHubRepo}/releases/latest/download/{fileName}";
-        }
-        return $"https://github.com/{GitHubRepo}/releases/download/v{version}/{fileName}";
-    }
+    private static string GetDownloadUrl(string? version, string fileName) =>
+        $"https://github.com/{GitHubRepo}/releases/download/v{VersionOrOwn(version)}/{fileName}";
+
+    private static string VersionOrOwn(string? version) =>
+        string.IsNullOrEmpty(version) ? GetSdkVersion().Split('+')[0] : version;
 
     private static string GetSdkVersion()
     {
