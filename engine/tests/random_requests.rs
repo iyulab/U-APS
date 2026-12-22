@@ -35,12 +35,14 @@ struct Features {
     outsourcing: bool,
     split: bool,
     overlap: bool,
+    transit: bool,
 }
 
 impl Features {
     const ALL: Features = Features {
         split: true,
         overlap: true,
+        transit: true,
         alternatives: true,
         efficiency: true,
         workers: true,
@@ -154,6 +156,9 @@ fn random_request(rng: &mut SmallRng, f: Features) -> ScheduleRequest {
                         away = away.with_lead_time_ms(rng.random_range(1..48) * HOUR);
                     }
                     op = op.with_outsourcing(away);
+                }
+                if f.transit && rng.random_bool(0.3) {
+                    op.transit_time_ms = rng.random_range(1..=9) * 20 * 60_000;
                 }
                 if f.daily && rng.random_bool(0.3) {
                     // Hours of the day it may run in — some past midnight —
@@ -331,6 +336,26 @@ fn reported_unfilled(s: &Schedule) -> std::collections::BTreeSet<String> {
         .collect()
 }
 
+/// Each operation with a transit time, the operation after it in its job, and
+/// that time.
+fn transits(request: &ScheduleRequest) -> Vec<(&str, &str, i64)> {
+    let mut found = vec![];
+    for job in &request.jobs {
+        let mut ops: Vec<_> = job.operations.iter().collect();
+        ops.sort_by_key(|o| o.sequence);
+        for pair in ops.windows(2) {
+            if pair[0].transit_time_ms > 0 {
+                found.push((
+                    pair[0].id.as_str(),
+                    pair[1].id.as_str(),
+                    pair[0].transit_time_ms,
+                ));
+            }
+        }
+    }
+    found
+}
+
 /// Every random request is scheduled, and the schedule keeps it: no
 /// resource beyond its capacity, every operation after the one before it and
 /// in working time — judged by u-schedule's own check, as the engine's
@@ -341,7 +366,7 @@ fn schedules_keep_random_requests() {
     use u_schedule::scheduler::{check_schedule, FeasibilityInput};
 
     let mut rng = SmallRng::seed_from_u64(7);
-    let mut split = 0;
+    let (mut split, mut moved) = (0, 0);
     for case in 0..200 {
         let request = random_request(&mut rng, Features::ALL);
         let schedule = SimpleScheduler::new()
@@ -365,7 +390,24 @@ fn schedules_keep_random_requests() {
         .filter(|v| !reported.contains(&v.entity_id))
         .collect();
         assert!(broken.is_empty(), "case {case}: {broken:?}");
+        // The transit times, read from the request itself.
+        for (before, after, ms) in transits(&request) {
+            if reported.contains(before) || reported.contains(after) {
+                continue;
+            }
+            let placed = &schedule.assignments;
+            let end = placed.iter().filter(|a| a.operation_id == before);
+            let end = end.map(|a| a.end_ms).max().expect("placed");
+            let start = placed.iter().filter(|a| a.operation_id == after);
+            let start = start.map(|a| a.start_ms).min().expect("placed");
+            assert!(
+                start >= end + ms,
+                "case {case}: {before} -> {after}: {end} + {ms} > {start}"
+            );
+            moved += 1;
+        }
     }
+    assert!(moved >= 50, "{moved} transit times checked");
     // Lot splitting is exercised, not merely allowed.
     assert!(split >= 10, "{split} of 200 schedules split an operation");
 }

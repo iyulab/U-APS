@@ -61,22 +61,57 @@ fn a_latest_bound_is_reported_as_not_applied() {
 }
 
 #[test]
-fn a_transit_time_to_a_following_operation_is_reported_as_not_applied() {
+fn every_algorithm_keeps_the_transit_time_to_the_next_operation() {
     let moved = |id, sequence| {
         let mut o = op(id, sequence, 10);
         o.transit_time_ms = 5 * MINUTE;
         o
     };
-    // The last operation has nowhere to be moved to.
-    let job = Job::new("J1")
-        .with_operation(moved("O1", 1))
-        .with_operation(moved("O2", 2));
+    for algorithm in [
+        SchedulingAlgorithm::Simple,
+        SchedulingAlgorithm::GeneticAlgorithm,
+        SchedulingAlgorithm::Production,
+        SchedulingAlgorithm::Dynamic,
+        SchedulingAlgorithm::CpSat,
+        SchedulingAlgorithm::Auto,
+        SchedulingAlgorithm::Hybrid,
+    ] {
+        // The last operation has nowhere to be moved to.
+        let job = Job::new("J1")
+            .with_operation(moved("O1", 1))
+            .with_operation(moved("O2", 2));
+        let mut engine = SchedulingEngine::new(EngineConfig {
+            algorithm,
+            ..EngineConfig::default()
+        });
+        let schedule = engine
+            .schedule(&[job], &[Resource::equipment("E1")], 0)
+            .expect("schedules")
+            .schedule;
+        assert_eq!(start_of(&schedule, "O2"), 15 * MINUTE, "{algorithm:?}");
+        assert_eq!(schedule.makespan_ms, 25 * MINUTE, "{algorithm:?}");
+        assert!(schedule.violations.is_empty(), "{algorithm:?}");
+    }
+}
+
+#[test]
+fn a_transit_time_to_an_overlapping_operation_is_reported_as_not_applied() {
+    let mut first = op("O1", 1, 10);
+    first.transit_time_ms = 5 * MINUTE;
+    first.overlap_config = Some(OverlapConfig {
+        min_predecessor_completion: 0.5,
+        ..OverlapConfig::default()
+    });
+    let mut second = op("O2", 2, 10);
+    second.required_resources.clear();
+    let job = Job::new("J1").with_operation(first).with_operation(second);
     let schedule = SimpleScheduler::new()
         .schedule(&ScheduleRequest::new(
             vec![job],
             vec![Resource::equipment("E1")],
         ))
         .expect("schedules");
+    assert_eq!(start_of(&schedule, "O2"), 5 * MINUTE);
     assert_eq!(unfilled(&schedule), ["O1"]);
 }
 

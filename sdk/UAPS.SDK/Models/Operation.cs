@@ -77,8 +77,9 @@ public class Operation
     /// </summary>
     public DateTime? EarliestStart { get; set; }
     /// <summary>
-    /// 같은 작업의 다음 공정까지 옮기는 시간. 아직 배치에 반영되지 않는다 — 값이 있으면 결과의
-    /// <c>Violations</c> 가 그렇다고 말한다.
+    /// 같은 작업의 다음 공정까지 옮기는 시간. 다음 공정은 이 공정이 끝나고 적어도 이만큼 뒤에
+    /// 시작한다. 자원을 잡지 않으며 휴식 · 비근무 시간에도 흐른다. 다음 공정이 이 공정과 겹치도록
+    /// 설정했으면(<c>OverlapConfig</c>) 적용하지 않고 결과의 <c>Violations</c> 가 그렇다고 말한다.
     /// </summary>
     public long TransitTimeMs { get; set; }
     public List<string> Dependencies { get; set; } = [];

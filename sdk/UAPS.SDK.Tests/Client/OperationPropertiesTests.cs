@@ -46,11 +46,13 @@ public class OperationPropertiesTests
     }
 
     [Fact]
-    public void A_transit_time_is_reported_as_not_applied()
+    public void A_transit_time_holds_the_next_operation()
     {
         var first = Op("O1", 1);
         first.TransitTimeMs = Hour;
 
-        Plan(first, Op("O2", 2)).Violations.Should().ContainSingle(v => v.TargetId == "O1" && v.Description.Contains("transit time"));
+        var plan = Plan(first, Op("O2", 2));
+        plan.GetAssignmentForOperation("O2")!.StartMs.Should().Be(2 * Hour);
+        plan.Violations.Should().BeEmpty();
     }
 }

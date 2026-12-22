@@ -147,6 +147,9 @@ pub fn to_problem(request: &ScheduleRequest) -> Adapted {
                     })
                     .chain(pegged)
                     .max();
+                // u-aps states an overlap on the operation before: this one
+                // may start once that one is that far along.
+                let overlap = overlap_after(job, op);
                 // An operation's earliest start (its time window) holds it the same
                 // way a late material does: the first operation's holds the job.
                 let window = op.time_window.as_ref();
@@ -167,15 +170,19 @@ pub fn to_problem(request: &ScheduleRequest) -> Adapted {
                         format!("Operation {} has a time window with a latest start or an end bound; only its earliest start is applied", op.id),
                     ));
                 }
-                if op.transit_time_ms > 0 && job.operations.iter().any(|o| o.sequence > op.sequence) {
+                // The time the work takes to reach this operation from the one
+                // before. An overlap moves it on in batches instead, before that
+                // one ends, so the two are not combined.
+                let transit = transit_before(job, op);
+                if let Some((before, ms)) = transit.filter(|_| overlap.is_some()) {
                     unfilled.push((
-                        op.id.clone(),
+                        before.to_string(),
                         format!(
-                            "Operation {} has a transit time of {} ms to the next operation, which is not applied; that operation may start as soon as this one ends",
-                            op.id, op.transit_time_ms
+                            "Operation {before} has a transit time of {ms} ms to the next operation, which overlaps it; the transit time is not applied",
                         ),
                     ));
                 }
+                let transit = transit.filter(|_| overlap.is_none());
                 // u-aps takes an operational crew whole, in place of the
                 // operation's worker requirements.
                 let mut crew = op
@@ -220,9 +227,9 @@ pub fn to_problem(request: &ScheduleRequest) -> Adapted {
                 for dependency in &op.dependencies {
                     activity = activity.with_predecessor(dependency);
                 }
-                // u-aps states an overlap on the operation before: this one
-                // may start once that one is that far along.
-                let overlap = overlap_after(job, op);
+                if let Some((before, ms)) = transit {
+                    activity = activity.with_predecessor_lag(before, ms);
+                }
                 if let Some(overlap) = overlap {
                     activity = activity.with_overlap(overlap);
                 }
@@ -236,6 +243,9 @@ pub fn to_problem(request: &ScheduleRequest) -> Adapted {
                     }
                     for dependency in &op.dependencies {
                         away = away.with_predecessor(dependency);
+                    }
+                    if let Some((before, ms)) = transit {
+                        away = away.with_predecessor_lag(before, ms);
                     }
                     if let Some(overlap) = overlap {
                         away = away.with_overlap(overlap);
@@ -369,6 +379,18 @@ fn overlap_after(job: &crate::Job, op: &crate::Operation) -> Option<Overlap> {
         .max_by_key(|o| o.sequence)?;
     let config = before.overlap_config.as_ref()?;
     Some(Overlap::new(config.min_predecessor_completion))
+}
+
+/// The operation before `op` in `job` (by sequence) and the time its work takes
+/// to move on from it, when it states one: `op` starts at least that long
+/// after it ends.
+fn transit_before<'j>(job: &'j crate::Job, op: &crate::Operation) -> Option<(&'j str, i64)> {
+    job.operations
+        .iter()
+        .filter(|o| o.sequence < op.sequence)
+        .max_by_key(|o| o.sequence)
+        .filter(|before| before.transit_time_ms > 0)
+        .map(|before| (before.id.as_str(), before.transit_time_ms))
 }
 
 /// How `op` may be split into parts on its candidates: when it, or its whole

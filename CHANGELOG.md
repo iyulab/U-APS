@@ -13,6 +13,16 @@ published to a registry — it ships inside those packages.
 
 ## [Unreleased]
 
+### Added
+
+- `Operation.TransitTimeMs` (`transit_time_ms`) is applied: the job's next operation starts at least that long after
+  this one ends. It holds no resource and passes through breaks and closed hours. A site transition between the two
+  passes during it. When the next operation overlaps this one it is not applied, and the result's violations say so.
+
+### Changed
+
+- The engine builds on u-schedule 0.38.
+
 ## [1.12.1] - 2026-12-21
 
 ### Fixed
