@@ -2,7 +2,7 @@
 //!
 //! 공정에 필요한 자재의 가용성 및 소요량 관리
 
-use chrono::{DateTime, Utc};
+use crate::Timestamp;
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 
@@ -15,7 +15,7 @@ pub struct MaterialRequirement {
     pub quantity: f64,
     /// 자재 가용일 (이 날짜 이후 사용 가능)
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub availability_date: Option<DateTime<Utc>>,
+    pub availability_date: Option<Timestamp>,
 }
 
 impl MaterialRequirement {
@@ -28,13 +28,13 @@ impl MaterialRequirement {
     }
 
     /// Builder: 가용일 설정
-    pub fn with_availability(mut self, date: DateTime<Utc>) -> Self {
+    pub fn with_availability(mut self, date: Timestamp) -> Self {
         self.availability_date = Some(date);
         self
     }
 
     /// 지정 시점에 자재가 가용한지 확인
-    pub fn is_available_at(&self, time: DateTime<Utc>) -> bool {
+    pub fn is_available_at(&self, time: Timestamp) -> bool {
         match self.availability_date {
             Some(avail) => time >= avail,
             None => true, // 가용일 미지정 = 항상 가용
@@ -204,7 +204,7 @@ pub struct MaterialAvailabilityResult {
     /// 부족 자재 목록
     pub shortages: Vec<MaterialShortage>,
     /// 가장 빠른 가용 시점 (부족 시)
-    pub earliest_available: Option<DateTime<Utc>>,
+    pub earliest_available: Option<Timestamp>,
 }
 
 /// 자재 부족 정보
@@ -219,7 +219,7 @@ pub struct MaterialShortage {
     /// 부족 수량
     pub shortage: f64,
     /// 자재 가용 예정일
-    pub available_date: Option<DateTime<Utc>>,
+    pub available_date: Option<Timestamp>,
 }
 
 /// 자재 관리자 - 자재 가용성 검사 및 관리
@@ -291,10 +291,10 @@ impl MaterialManager {
     pub fn check_availability(
         &self,
         requirements: &[MaterialRequirement],
-        at_time: DateTime<Utc>,
+        at_time: Timestamp,
     ) -> MaterialAvailabilityResult {
         let mut shortages = Vec::new();
-        let mut earliest_available: Option<DateTime<Utc>> = None;
+        let mut earliest_available: Option<Timestamp> = None;
 
         for req in requirements {
             // 가용일 검사
@@ -361,9 +361,8 @@ impl MaterialManager {
                 // 자재의 리드타임을 기반으로 가용일 계산
                 if let Some(material) = self.materials.get(&req.material_id) {
                     if material.lead_time_ms > 0 {
-                        req.availability_date = Some(
-                            Utc::now() + chrono::Duration::milliseconds(material.lead_time_ms),
-                        );
+                        req.availability_date =
+                            Some(Timestamp::now().plus_millis(material.lead_time_ms));
                     }
                 }
                 req
@@ -378,7 +377,7 @@ impl MaterialManager {
         &self,
         product_id: &str,
         quantity: f64,
-        at_time: DateTime<Utc>,
+        at_time: Timestamp,
     ) -> MaterialAvailabilityResult {
         let requirements = self.generate_requirements_from_bom(product_id, quantity);
         self.check_availability(&requirements, at_time)
@@ -390,7 +389,7 @@ impl MaterialManager {
     pub fn check_availability_for_jobs(
         &self,
         products: &[(String, f64)], // (product_id, quantity) pairs
-        at_time: DateTime<Utc>,
+        at_time: Timestamp,
     ) -> MaterialAvailabilityResult {
         let mut all_requirements: Vec<MaterialRequirement> = Vec::new();
 
@@ -505,8 +504,8 @@ mod tests {
 
     #[test]
     fn test_material_requirement_availability() {
-        let now = Utc::now();
-        let future = now + chrono::Duration::hours(24);
+        let now = Timestamp::now();
+        let future = now.plus_millis(24 * 3_600_000);
 
         // 가용일 미지정 = 항상 가용
         let req1 = MaterialRequirement::new("MAT-001", 10.0);
@@ -553,8 +552,8 @@ mod tests {
         manager.add_material(Material::new("MAT-001", "Steel").with_stock(50.0));
         manager.add_material(Material::new("MAT-002", "Copper").with_stock(10.0));
 
-        let now = Utc::now();
-        let future = now + chrono::Duration::hours(24);
+        let now = Timestamp::now();
+        let future = now.plus_millis(24 * 3_600_000);
 
         let requirements = vec![
             MaterialRequirement::new("MAT-001", 30.0), // 가용 (50 >= 30)
@@ -655,7 +654,7 @@ mod tests {
         manager.add_bom_entry("PRODUCT-A", BomEntry::new("STEEL", 2.0));
         manager.add_bom_entry("PRODUCT-A", BomEntry::new("BOLT", 4.0));
 
-        let now = Utc::now();
+        let now = Timestamp::now();
 
         // 10개 생산 → STEEL 20개, BOLT 40개 필요 → 재고 충분
         let result = manager.check_availability_by_product("PRODUCT-A", 10.0, now);
@@ -678,7 +677,7 @@ mod tests {
         manager.add_bom_entry("PRODUCT-A", BomEntry::new("STEEL", 2.0));
         manager.add_bom_entry("PRODUCT-B", BomEntry::new("STEEL", 3.0));
 
-        let now = Utc::now();
+        let now = Timestamp::now();
 
         // PRODUCT-A 10개 + PRODUCT-B 10개 → STEEL 50개 필요
         let products = vec![

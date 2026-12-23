@@ -1,6 +1,6 @@
 //! Integration Tests - 전체 시나리오 테스트
 
-use chrono::{TimeZone, Utc};
+use uaps_engine::Timestamp;
 use uaps_engine::*;
 
 /// 시나리오: 단일 제품 생산 스케줄링
@@ -10,7 +10,7 @@ fn test_single_product_scheduling() {
     let job = Job::new("PO-2501-001")
         .with_priority(1)
         .with_quantity(500)
-        .with_due_date(Utc.timestamp_millis_opt(7200000).unwrap()) // 2시간 후
+        .with_due_date(Timestamp::from_millis(7200000)) // 2시간 후
         .with_operation(
             Operation::new("OP-010", "PO-2501-001", 10)
                 .with_time(
@@ -141,7 +141,7 @@ fn test_parallel_resource_utilization() {
 fn test_due_date_violation_detection() {
     // Given: 납기가 촉박한 오더
     let tight_deadline = Job::new("JOB-TIGHT")
-        .with_due_date(Utc.timestamp_millis_opt(30 * 60 * 1000).unwrap()) // 30분
+        .with_due_date(Timestamp::from_millis(30 * 60 * 1000)) // 30분
         .with_operation(
             Operation::new("OP-001", "JOB-TIGHT", 1)
                 .with_time(0, 45 * 60 * 1000, 0) // 45분 소요

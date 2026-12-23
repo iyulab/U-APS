@@ -100,16 +100,16 @@ fn random_request(rng: &mut SmallRng, f: Features) -> ScheduleRequest {
             }
             if f.due && rng.random_bool(0.4) {
                 let due = MONDAY + rng.random_range(1..12) * HOUR;
-                job =
-                    job.with_due_date(chrono::DateTime::from_timestamp_millis(due).expect("valid"));
+                job = job.with_due_date(uaps_engine::Timestamp::from_millis(due));
             }
             if f.sites && rng.random_bool(0.4) {
                 // S3 keeps no equipment.
                 job = job.with_site(["S1", "S2", "S3"][rng.random_range(0..3)]);
             }
             if f.release && rng.random_bool(0.3) {
-                job.earliest_start =
-                    chrono::DateTime::from_timestamp_millis(MONDAY + rng.random_range(0..4) * HOUR);
+                job.earliest_start = Some(uaps_engine::Timestamp::from_millis(
+                    MONDAY + rng.random_range(0..4) * HOUR,
+                ));
             }
             for k in 0..rng.random_range(1..=3) {
                 let mut candidates: Vec<String> =
@@ -139,12 +139,9 @@ fn random_request(rng: &mut SmallRng, f: Features) -> ScheduleRequest {
                         f64::from(rng.random_range(1..6)),
                     );
                     if rng.random_bool(0.5) {
-                        need = need.with_availability(
-                            chrono::DateTime::from_timestamp_millis(
-                                MONDAY + rng.random_range(0..6) * HOUR,
-                            )
-                            .expect("valid"),
-                        );
+                        need = need.with_availability(uaps_engine::Timestamp::from_millis(
+                            MONDAY + rng.random_range(0..6) * HOUR,
+                        ));
                     }
                     op = op.with_material(need);
                 }

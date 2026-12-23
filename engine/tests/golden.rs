@@ -319,7 +319,7 @@ fn g09_skill_proficiency() {
 
 fn g10_material_availability_request() -> Value {
     let start = MONDAY_MIDNIGHT + 8 * HOUR;
-    let arrives = chrono::DateTime::from_timestamp_millis(start + 4 * HOUR).expect("valid time");
+    let arrives = uaps_engine::Timestamp::from_millis(start + 4 * HOUR);
     let jobs = [
         Job::new("J1").with_operation(
             op("J1-1", "J1", 1, 60_000, &["EQP"])
@@ -395,8 +395,7 @@ fn g13_dispatching_edd_with_lateness_request() -> Value {
         .enumerate()
         .map(|(i, due_min)| {
             let id = format!("J{i}");
-            let due =
-                chrono::DateTime::from_timestamp_millis(due_min * 60_000).expect("valid time");
+            let due = uaps_engine::Timestamp::from_millis(due_min * 60_000);
             Job::new(&id).with_due_date(due).with_operation(op(
                 &format!("{id}-1"),
                 &id,

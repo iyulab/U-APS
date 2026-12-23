@@ -6,7 +6,7 @@
 //! Level 4: 동적 기능 (재스케줄링, CTP, What-If)
 //! Level 5: 입력 검증
 
-use chrono::{Duration, Utc};
+use uaps_engine::Timestamp;
 use uaps_engine::*;
 
 // =============================================================================
@@ -172,9 +172,8 @@ mod level2_constraints {
     /// 납기 제약 위반 감지
     #[test]
     fn test_due_date_violation() {
-        use chrono::TimeZone;
         // Scheduler uses relative time (starts at 0), so use epoch-relative timestamp
-        let due = Utc.timestamp_millis_opt(30_000).unwrap(); // 30초 후 (epoch 기준)
+        let due = Timestamp::from_millis(30_000); // 30초 후 (epoch 기준)
 
         let job = Job::new("J1")
             .with_priority(1)
@@ -247,8 +246,8 @@ mod level3_kpi {
         schedule.add_assignment(Assignment::new("O1", "J1", "M1", 0, 30_000));
         schedule.add_assignment(Assignment::new("O2", "J2", "M1", 30_000, 60_000));
 
-        let due1 = Utc::now() + Duration::milliseconds(40_000);
-        let due2 = Utc::now() + Duration::milliseconds(50_000);
+        let due1 = Timestamp::now().plus_millis(40_000);
+        let due2 = Timestamp::now().plus_millis(50_000);
 
         let jobs = vec![
             Job::new("J1").with_priority(1).with_due_date(due1),

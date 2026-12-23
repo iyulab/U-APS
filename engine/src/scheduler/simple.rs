@@ -282,7 +282,7 @@ impl SimpleScheduler {
     pub(crate) fn check_due_dates(schedule: &mut Schedule, jobs: &[Job]) {
         for job in jobs {
             if let Some(due_date) = job.due_date {
-                let due_ms = due_date.timestamp_millis();
+                let due_ms = due_date.as_millis();
 
                 // Job의 마지막 Operation 종료 시간 찾기
                 let job_end_time = job
@@ -312,8 +312,8 @@ mod tests {
     use super::super::Assignment;
     use super::*;
     use crate::Operation;
+    use crate::Timestamp;
     use crate::{DispatchingConfig, DispatchingRuleName};
-    use chrono::{DateTime, Utc};
 
     #[test]
     fn test_single_job_single_resource() {
@@ -465,7 +465,7 @@ mod tests {
                 .with_time(0, 10000, 0)
                 .with_equipment(vec!["EQP-1".to_string()]),
         );
-        urgent.earliest_start = DateTime::from_timestamp_millis(1_000_000);
+        urgent.earliest_start = Some(Timestamp::from_millis(1_000_000));
         let routine = Job::new("ROUTINE").with_priority(9).with_operation(
             Operation::new("R1", "ROUTINE", 1)
                 .with_time(0, 10000, 0)
@@ -629,10 +629,10 @@ mod tests {
 
     #[test]
     fn test_due_date_on_time() {
-        use chrono::{TimeZone, Utc};
+        use crate::Timestamp;
 
         // Given: 납기 충분
-        let due_date = Utc.timestamp_millis_opt(100000).unwrap();
+        let due_date = Timestamp::from_millis(100000);
         let job = Job::new("JOB-001").with_due_date(due_date).with_operation(
             Operation::new("OP-001", "JOB-001", 1)
                 .with_time(0, 30000, 0)
@@ -654,10 +654,10 @@ mod tests {
 
     #[test]
     fn test_due_date_violation() {
-        use chrono::{TimeZone, Utc};
+        use crate::Timestamp;
 
         // Given: 납기 부족 (20초 납기, 30초 작업)
-        let due_date = Utc.timestamp_millis_opt(20000).unwrap();
+        let due_date = Timestamp::from_millis(20000);
         let job = Job::new("JOB-001").with_due_date(due_date).with_operation(
             Operation::new("OP-001", "JOB-001", 1)
                 .with_time(0, 30000, 0)
@@ -680,11 +680,11 @@ mod tests {
 
     #[test]
     fn test_multiple_jobs_due_dates() {
-        use chrono::{TimeZone, Utc};
+        use crate::Timestamp;
 
         // Given: 2개 Job, 1개만 납기 위반
         let job1 = Job::new("JOB-001")
-            .with_due_date(Utc.timestamp_millis_opt(50000).unwrap())
+            .with_due_date(Timestamp::from_millis(50000))
             .with_priority(1)
             .with_operation(
                 Operation::new("OP-001", "JOB-001", 1)
@@ -693,7 +693,7 @@ mod tests {
             );
 
         let job2 = Job::new("JOB-002")
-            .with_due_date(Utc.timestamp_millis_opt(40000).unwrap()) // 빠듯한 납기
+            .with_due_date(Timestamp::from_millis(40000)) // 빠듯한 납기
             .with_priority(2)
             .with_operation(
                 Operation::new("OP-002", "JOB-002", 1)
@@ -1640,11 +1640,10 @@ mod tests {
     #[test]
     fn test_material_constraint_availability_date() {
         use crate::{Material, MaterialManager, MaterialRequirement};
-        use chrono::TimeZone;
 
         // Given: 자재 가용일이 미래인 경우
-        let future_time = Utc.with_ymd_and_hms(2025, 1, 1, 12, 0, 0).unwrap();
-        let start_time = Utc.with_ymd_and_hms(2025, 1, 1, 8, 0, 0).unwrap();
+        let future_time = Timestamp::from_millis(1_735_732_800_000);
+        let start_time = Timestamp::from_millis(1_735_718_400_000);
 
         let material_req = MaterialRequirement::new("MAT-001", 10.0).with_availability(future_time);
 
@@ -1661,7 +1660,7 @@ mod tests {
         material_manager.add_material(Material::new("MAT-001", "Steel Plate").with_stock(100.0));
 
         let request = ScheduleRequest::new(vec![job], vec![resource])
-            .with_start_time(start_time.timestamp_millis())
+            .with_start_time(start_time.as_millis())
             .with_material_manager(material_manager);
         let scheduler = SimpleScheduler::new();
 
@@ -1671,7 +1670,7 @@ mod tests {
         // Then: 자재 가용일까지 지연되어 시작
         let op = schedule.assignment_for_operation("OP-001").unwrap();
         // 시작 시간이 자재 가용일 이후여야 함
-        assert!(op.start_ms >= future_time.timestamp_millis());
+        assert!(op.start_ms >= future_time.as_millis());
         // 위반이 기록되어야 함
         assert!(!schedule.violations.is_empty());
         let violation = &schedule.violations[0];
@@ -1684,10 +1683,9 @@ mod tests {
     #[test]
     fn test_material_constraint_shortage() {
         use crate::{Material, MaterialManager, MaterialRequirement};
-        use chrono::TimeZone;
 
         // Given: 재고가 부족한 경우
-        let start_time = Utc.with_ymd_and_hms(2025, 1, 1, 8, 0, 0).unwrap();
+        let start_time = Timestamp::from_millis(1_735_718_400_000);
 
         let material_req = MaterialRequirement::new("MAT-001", 50.0); // 50개 필요
 
@@ -1708,7 +1706,7 @@ mod tests {
         );
 
         let request = ScheduleRequest::new(vec![job], vec![resource])
-            .with_start_time(start_time.timestamp_millis())
+            .with_start_time(start_time.as_millis())
             .with_material_manager(material_manager);
         let scheduler = SimpleScheduler::new();
 
@@ -1728,10 +1726,9 @@ mod tests {
     #[test]
     fn test_material_constraint_sufficient_stock() {
         use crate::{Material, MaterialManager, MaterialRequirement};
-        use chrono::TimeZone;
 
         // Given: 재고가 충분한 경우
-        let start_time = Utc.with_ymd_and_hms(2025, 1, 1, 8, 0, 0).unwrap();
+        let start_time = Timestamp::from_millis(1_735_718_400_000);
 
         let material_req = MaterialRequirement::new("MAT-001", 20.0);
 
@@ -1748,7 +1745,7 @@ mod tests {
         material_manager.add_material(Material::new("MAT-001", "Steel Plate").with_stock(100.0));
 
         let request = ScheduleRequest::new(vec![job], vec![resource])
-            .with_start_time(start_time.timestamp_millis())
+            .with_start_time(start_time.as_millis())
             .with_material_manager(material_manager);
         let scheduler = SimpleScheduler::new();
 
@@ -1758,7 +1755,7 @@ mod tests {
         // Then: 위반 없음
         assert!(schedule.violations.is_empty());
         let op = schedule.assignment_for_operation("OP-001").unwrap();
-        assert_eq!(op.start_ms, start_time.timestamp_millis());
+        assert_eq!(op.start_ms, start_time.as_millis());
     }
 
     #[test]

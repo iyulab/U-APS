@@ -4,7 +4,7 @@
 //! Supports multi-layer dispatching with dynamic rule switching.
 
 use crate::Job;
-use chrono::DateTime;
+use crate::Timestamp;
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 use u_schedule::dispatching::{rules, RuleEngine, SchedulingContext};
@@ -458,14 +458,10 @@ impl DispatchingContext {
         ctx.queue_length = jobs.len();
 
         // 지연 작업 수 계산
-        let current_time = DateTime::from_timestamp_millis(current_time_ms);
+        let current_time = Timestamp::from_millis(current_time_ms);
         ctx.delayed_job_count = jobs
             .iter()
-            .filter(|j| {
-                j.due_date
-                    .map(|d| current_time.map(|ct| d < ct).unwrap_or(false))
-                    .unwrap_or(false)
-            })
+            .filter(|j| j.due_date.is_some_and(|due| due < current_time))
             .count();
 
         // 최소 우선순위
@@ -679,12 +675,12 @@ pub fn jobs_to_tasks(jobs: &[Job], _current_time_ms: i64) -> Vec<u_schedule::mod
                 .with_priority(job.priority)
                 .with_weight(job_weight(job.priority));
 
-            // Convert DateTime<Utc> to milliseconds
+            // Convert timestamps to milliseconds
             if let Some(due) = job.due_date {
-                task.deadline = Some(due.timestamp_millis());
+                task.deadline = Some(due.as_millis());
             }
             if let Some(start) = job.earliest_start {
-                task.release_time = Some(start.timestamp_millis());
+                task.release_time = Some(start.as_millis());
             }
 
             // Convert operations to activities
@@ -730,10 +726,10 @@ pub fn sort_jobs_by_rule(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::Timestamp;
     use crate::{Job, Operation, OperationTime};
-    use chrono::Utc;
 
-    fn make_job(id: &str, priority: i32, duration_ms: i64, due_date: Option<DateTime<Utc>>) -> Job {
+    fn make_job(id: &str, priority: i32, duration_ms: i64, due_date: Option<Timestamp>) -> Job {
         Job {
             id: id.to_string(),
             product_name: None,
@@ -792,10 +788,10 @@ mod tests {
 
     #[test]
     fn test_edd_sorts_by_due_date() {
-        let base = Utc::now();
+        let base = Timestamp::now();
         let jobs = vec![
-            make_job("late", 1, 1000, Some(base + chrono::Duration::seconds(10))),
-            make_job("urgent", 1, 1000, Some(base + chrono::Duration::seconds(3))),
+            make_job("late", 1, 1000, Some(base.plus_millis(10 * 1_000))),
+            make_job("urgent", 1, 1000, Some(base.plus_millis(3 * 1_000))),
             make_job("no_deadline", 1, 1000, None),
         ];
 
@@ -827,8 +823,8 @@ mod tests {
 
     #[test]
     fn test_with_tie_breaker() {
-        let base = Utc::now();
-        let due = base + chrono::Duration::seconds(10);
+        let base = Timestamp::now();
+        let due = base.plus_millis(10 * 1_000);
         let jobs = vec![
             make_job("A", 1, 5000, Some(due)),
             make_job("B", 1, 2000, Some(due)), // same due date, shorter
@@ -884,14 +880,14 @@ mod tests {
 
     #[test]
     fn test_dispatching_context_from_jobs() {
-        let base = Utc::now() - chrono::Duration::hours(1); // 1시간 전 = 지연
+        let base = Timestamp::now().plus_millis(-3_600_000); // 1시간 전 = 지연
         let jobs = vec![
             make_job("urgent", 1, 1000, Some(base)), // 지연됨
             make_job("normal", 5, 1000, None),
             make_job("low", 10, 1000, None),
         ];
 
-        let current_ms = Utc::now().timestamp_millis();
+        let current_ms = Timestamp::now().as_millis();
         let ctx = DispatchingContext::from_jobs(&jobs, current_ms);
 
         assert_eq!(ctx.queue_length, 3);

@@ -161,8 +161,8 @@ impl WhatIfEngine {
                     new_due_date_ms,
                 } => {
                     if let Some(job) = jobs.iter_mut().find(|j| j.id == *job_id) {
-                        use chrono::{TimeZone, Utc};
-                        job.due_date = Some(Utc.timestamp_millis_opt(*new_due_date_ms).unwrap());
+                        use crate::Timestamp;
+                        job.due_date = Some(Timestamp::from_millis(*new_due_date_ms));
                     }
                 }
                 _ => {
@@ -401,14 +401,14 @@ mod tests {
     }
 
     fn create_test_jobs() -> Vec<Job> {
-        use chrono::{TimeZone, Utc};
+        use crate::Timestamp;
         vec![
             Job::new("job1")
                 .with_priority(1)
-                .with_due_date(Utc.timestamp_millis_opt(50_000).unwrap()),
+                .with_due_date(Timestamp::from_millis(50_000)),
             Job::new("job2")
                 .with_priority(2)
-                .with_due_date(Utc.timestamp_millis_opt(80_000).unwrap()),
+                .with_due_date(Timestamp::from_millis(80_000)),
         ]
     }
 

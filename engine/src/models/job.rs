@@ -1,6 +1,6 @@
 //! Job - 생산 오더 (스케줄링 대상)
 
-use chrono::{DateTime, Utc};
+use crate::Timestamp;
 use serde::{Deserialize, Serialize};
 
 use super::Operation;
@@ -17,9 +17,9 @@ pub struct Job {
     /// 우선순위 (낮을수록 높은 우선순위)
     pub priority: i32,
     /// 납기
-    pub due_date: Option<DateTime<Utc>>,
+    pub due_date: Option<Timestamp>,
     /// 최조 시작 가능 시간
-    pub earliest_start: Option<DateTime<Utc>>,
+    pub earliest_start: Option<Timestamp>,
     /// 수량
     pub quantity: i32,
     /// 대상 사이트/공장 ID (multi-site 스케줄링용)
@@ -77,7 +77,7 @@ impl Job {
     }
 
     /// Builder: 납기 설정
-    pub fn with_due_date(mut self, due_date: DateTime<Utc>) -> Self {
+    pub fn with_due_date(mut self, due_date: Timestamp) -> Self {
         self.due_date = Some(due_date);
         self
     }

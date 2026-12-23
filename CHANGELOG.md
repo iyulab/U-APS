@@ -22,6 +22,8 @@ published to a registry — it ships inside those packages.
 ### Changed
 
 - The engine builds on u-schedule 0.38.
+- The engine reads and writes its dates itself and no longer depends on `chrono`, which is no longer maintained
+  (RUSTSEC-2026-0543). The strings are the same; a fraction finer than a millisecond is cut to the millisecond.
 
 ## [1.12.1] - 2026-12-21
 

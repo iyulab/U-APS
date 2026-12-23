@@ -129,7 +129,7 @@ fn every_algorithm_starts_the_plan_when_it_is_asked_to() {
         for start in [0, 1_767_600_000_000] {
             let mut job = Job::new("J1").with_operation(op("O1", 1, 10));
             // Released before the plan starts: the start still holds it.
-            job.earliest_start = chrono::DateTime::from_timestamp_millis(start / 2);
+            job.earliest_start = Some(uaps_engine::Timestamp::from_millis(start / 2));
             let job = job.with_operation(op("O2", 2, 10));
             let mut engine = SchedulingEngine::new(EngineConfig {
                 algorithm,

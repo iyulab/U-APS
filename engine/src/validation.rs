@@ -99,7 +99,7 @@ impl Validator {
 
             // 납기일 유효성
             if let Some(due_date) = &job.due_date {
-                if due_date.timestamp_millis() < 0 {
+                if due_date.as_millis() < 0 {
                     result.add_error(
                         UapsError::new(
                             ErrorCode::InvalidTimeRange,
@@ -112,7 +112,7 @@ impl Validator {
 
             // 시작 시간 제약
             if let Some(earliest) = &job.earliest_start {
-                if earliest.timestamp_millis() < 0 {
+                if earliest.as_millis() < 0 {
                     result.add_error(
                         UapsError::new(
                             ErrorCode::InvalidTimeRange,

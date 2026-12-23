@@ -90,7 +90,7 @@ impl KpiCalculator {
         for job in jobs {
             if let Some(&completion) = job_completion.get(&job.id) {
                 if let Some(due_date) = &job.due_date {
-                    let due_ms = due_date.timestamp_millis();
+                    let due_ms = due_date.as_millis();
                     let tardiness = (completion - due_ms).max(0);
                     total_tardiness += tardiness;
                     max_tardiness = max_tardiness.max(tardiness);
@@ -321,14 +321,14 @@ mod tests {
     }
 
     fn create_test_jobs() -> Vec<Job> {
-        use chrono::{TimeZone, Utc};
+        use crate::Timestamp;
         vec![
             Job::new("job1")
                 .with_priority(1)
-                .with_due_date(Utc.timestamp_millis_opt(70_000).unwrap()),
+                .with_due_date(Timestamp::from_millis(70_000)),
             Job::new("job2")
                 .with_priority(2)
-                .with_due_date(Utc.timestamp_millis_opt(40_000).unwrap()), // 지연됨
+                .with_due_date(Timestamp::from_millis(40_000)), // 지연됨
         ]
     }
 

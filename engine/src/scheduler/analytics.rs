@@ -546,14 +546,14 @@ mod tests {
     }
 
     fn create_test_jobs() -> Vec<Job> {
-        use chrono::{TimeZone, Utc};
+        use crate::Timestamp;
         vec![
             Job::new("job1")
                 .with_priority(1)
-                .with_due_date(Utc.timestamp_millis_opt(70_000).unwrap()),
+                .with_due_date(Timestamp::from_millis(70_000)),
             Job::new("job2")
                 .with_priority(2)
-                .with_due_date(Utc.timestamp_millis_opt(80_000).unwrap()),
+                .with_due_date(Timestamp::from_millis(80_000)),
         ]
     }
 

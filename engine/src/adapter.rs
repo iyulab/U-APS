@@ -127,9 +127,9 @@ pub fn to_problem(request: &ScheduleRequest) -> Adapted {
                 task = task.with_category(product);
             }
             if let Some(due) = job.due_date {
-                task = task.with_deadline(due.timestamp_millis());
+                task = task.with_deadline(due.as_millis());
             }
-            let mut release = job.earliest_start.map(|t| t.timestamp_millis());
+            let mut release = job.earliest_start.map(|t| t.as_millis());
             for (i, op) in job.operations.iter().enumerate() {
                 // u-aps checks an operation's materials against the material
                 // manager when the job reaches it, and waits for the latest
@@ -603,7 +603,7 @@ fn add_rule(engine: RuleEngine, rule: DispatchingRuleName, weight: f64) -> RuleE
 /// later.
 pub(crate) fn job_ready_ms(request: &ScheduleRequest, job: &crate::Job) -> i64 {
     job.earliest_start.map_or(request.start_time_ms, |t| {
-        t.timestamp_millis().max(request.start_time_ms)
+        t.as_millis().max(request.start_time_ms)
     })
 }
 
@@ -628,8 +628,7 @@ pub(crate) fn material_delays<'r>(
     op: &'r crate::Operation,
     at_ms: i64,
 ) -> impl Iterator<Item = MaterialDelay> + 'r {
-    let check_time =
-        chrono::DateTime::from_timestamp_millis(at_ms).unwrap_or_else(chrono::Utc::now);
+    let check_time = crate::Timestamp::from_millis(at_ms);
     let result = request
         .material_manager
         .as_ref()
@@ -640,7 +639,7 @@ pub(crate) fn material_delays<'r>(
         .flat_map(|r| r.shortages)
         .filter_map(move |s| match s.available_date {
             Some(date) => {
-                let at = date.timestamp_millis();
+                let at = date.as_millis();
                 (at > at_ms).then_some(MaterialDelay::Until {
                     material_id: s.material_id,
                     at_ms: at,
