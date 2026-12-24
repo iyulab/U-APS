@@ -21,7 +21,7 @@ published to a registry — it ships inside those packages.
 
 ### Changed
 
-- The engine builds on u-schedule 0.38.
+- The engine builds on u-schedule 0.39 and u-metaheur 0.21.
 - The engine reads and writes its dates itself and no longer depends on `chrono`, which is no longer maintained
   (RUSTSEC-2026-0543). The strings are the same; a fraction finer than a millisecond is cut to the millisecond.
 
