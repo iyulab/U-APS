@@ -13,6 +13,8 @@ published to a registry — it ships inside those packages.
 
 ## [Unreleased]
 
+## [1.13.0] - 2026-12-25
+
 ### Added
 
 - `Operation.TransitTimeMs` (`transit_time_ms`) is applied: the job's next operation starts at least that long after
