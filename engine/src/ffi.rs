@@ -136,6 +136,10 @@ pub unsafe extern "C" fn uaps_schedule(
     request_json: *const c_char,
     result_ptr: *mut *mut c_char,
 ) -> i32 {
+    guarded(result_ptr, || schedule_json(request_json, result_ptr))
+}
+
+unsafe fn schedule_json(request_json: *const c_char, result_ptr: *mut *mut c_char) -> i32 {
     // Null 체크
     if request_json.is_null() || result_ptr.is_null() {
         return -1;
@@ -312,6 +316,10 @@ pub unsafe extern "C" fn uaps_validate(
     request_json: *const c_char,
     result_ptr: *mut *mut c_char,
 ) -> i32 {
+    guarded(result_ptr, || validate_json(request_json, result_ptr))
+}
+
+unsafe fn validate_json(request_json: *const c_char, result_ptr: *mut *mut c_char) -> i32 {
     if request_json.is_null() || result_ptr.is_null() {
         return -1;
     }
@@ -412,6 +420,10 @@ pub unsafe extern "C" fn uaps_reschedule(
     request_json: *const c_char,
     result_ptr: *mut *mut c_char,
 ) -> i32 {
+    guarded(result_ptr, || reschedule_json(request_json, result_ptr))
+}
+
+unsafe fn reschedule_json(request_json: *const c_char, result_ptr: *mut *mut c_char) -> i32 {
     if request_json.is_null() || result_ptr.is_null() {
         return -1;
     }
@@ -514,6 +526,24 @@ pub unsafe extern "C" fn uaps_free_string(ptr: *mut c_char) {
 pub extern "C" fn uaps_version() -> *const c_char {
     static VERSION: &str = concat!(env!("CARGO_PKG_VERSION"), "\0");
     VERSION.as_ptr() as *const c_char
+}
+
+/// Runs an entry point's body. A panic in it is a defect of the engine: it is
+/// reported as a failed response (status -3) rather than ending the caller's
+/// process.
+unsafe fn guarded(result_ptr: *mut *mut c_char, body: impl FnOnce() -> i32) -> i32 {
+    std::panic::catch_unwind(std::panic::AssertUnwindSafe(body)).unwrap_or_else(|panic| {
+        let what = panic
+            .downcast_ref::<String>()
+            .map(String::as_str)
+            .or_else(|| panic.downcast_ref::<&str>().copied())
+            .unwrap_or("panic");
+        *result_ptr = serialize_to_ptr(&serde_json::json!({
+            "success": false,
+            "error": format!("internal error: {what}"),
+        }));
+        -3
+    })
 }
 
 /// Serialize 가능한 응답을 C 문자열 포인터로 변환
@@ -1291,5 +1321,17 @@ mod tests {
         assert!(json["success"].as_bool().unwrap_or(false));
 
         unsafe { uaps_free_string(result_ptr) };
+    }
+
+    #[test]
+    fn a_panic_is_a_failed_response() {
+        let mut out: *mut c_char = ptr::null_mut();
+        let code = unsafe { guarded(&mut out, || panic!("lost count of {}", 3)) };
+        let text = unsafe { CStr::from_ptr(out).to_str().unwrap().to_string() };
+        unsafe { uaps_free_string(out) };
+        assert_eq!(code, -3);
+        let response: serde_json::Value = serde_json::from_str(&text).unwrap();
+        assert_eq!(response["success"], false);
+        assert_eq!(response["error"], "internal error: lost count of 3");
     }
 }
