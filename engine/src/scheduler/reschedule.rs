@@ -512,7 +512,8 @@ impl Rescheduler {
     /// and uninterruptible operations; what is kept is pinned
     /// ([`ScheduleRequest::fixed_assignments`](crate::ScheduleRequest::fixed_assignments)). A kept assignment the request
     /// now forbids -- its resource unavailable then -- is released and placed
-    /// again with the affected ones.
+    /// again with the affected ones, and so is what follows it. The request's
+    /// own `fixed_assignments` are kept the same way.
     ///
     /// - `RightShift`, `AOR`, `Partial`: every assignment of an operation the
     ///   event does not affect is kept, and the affected ones are placed
@@ -570,10 +571,21 @@ impl Rescheduler {
             .filter(|a| frozen(&a.operation_id) || (local && !affected.contains(&a.operation_id)))
             .cloned()
             .collect();
+        // The request's own pins stay beside them, where they stand.
+        let pinned: HashSet<&str> = request
+            .fixed_assignments
+            .iter()
+            .map(|a| a.operation_id.as_str())
+            .collect();
+        let mut kept: Vec<Assignment> = kept
+            .into_iter()
+            .filter(|a| !pinned.contains(a.operation_id.as_str()))
+            .chain(request.fixed_assignments.iter().cloned())
+            .collect();
         // A kept assignment the new request forbids (its resource is now
         // unavailable there, ...) cannot stay: the operations on a resource a
-        // pin breaks are released and placed again, until the pins hold.
-        let mut kept = kept;
+        // pin breaks, and the operations it breaks, are released and placed
+        // again with what follows them, until the pins hold.
         let new_schedule = loop {
             let pinned = request.clone().with_fixed_assignments(kept.clone());
             match crate::SimpleScheduler::new().schedule(&pinned) {
@@ -581,14 +593,18 @@ impl Rescheduler {
                 Err(crate::ScheduleError::Broken(violations)) => {
                     let named: HashSet<&str> =
                         violations.iter().map(|v| v.entity_id.as_str()).collect();
-                    let released: HashSet<String> = kept
+                    let mut released: HashSet<String> = kept
                         .iter()
-                        .filter(|a| named.contains(a.resource_id.as_str()))
+                        .filter(|a| {
+                            named.contains(a.resource_id.as_str())
+                                || named.contains(a.operation_id.as_str())
+                        })
                         .map(|a| a.operation_id.clone())
                         .collect();
                     if released.is_empty() {
                         return Err(crate::ScheduleError::Broken(violations));
                     }
+                    released.extend(Self::operations_following(request, &released));
                     kept.retain(|a| !released.contains(&a.operation_id));
                 }
                 Err(other) => return Err(other),
@@ -763,6 +779,11 @@ impl Rescheduler {
                 vec![operation_id.clone()]
             }
             ScheduleEvent::MachineBreakdown {
+                resource_id,
+                start_ms,
+                duration_ms,
+            }
+            | ScheduleEvent::MaintenanceScheduled {
                 resource_id,
                 start_ms,
                 duration_ms,

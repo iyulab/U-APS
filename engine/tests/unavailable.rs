@@ -138,3 +138,73 @@ fn an_uninterruptible_operation_waits_for_the_first_stretch_long_enough() {
         [(8 * HOUR, 14 * HOUR), (32 * HOUR, 36 * HOUR)]
     );
 }
+
+/// A slot without an end: what fits before it runs, what only that machine can
+/// run is reported, and the rest goes elsewhere.
+#[test]
+fn a_slot_without_an_end_takes_the_machine_away_for_good() {
+    let hour = 3_600_000;
+    let calendar = || Calendar::default_day().with_utc_offsets(UtcOffsets::utc());
+    for with_calendar in [false, true] {
+        for interruptible in [false, true] {
+            let lot = |id: &str, hours: i64, machines: &[&str]| {
+                let mut op = Operation::new(format!("{id}-1"), id, 1)
+                    .with_time(0, hours * hour, 0)
+                    .with_equipment(machines.iter().map(|m| m.to_string()).collect());
+                op.interruptible = interruptible;
+                Job::new(id).with_operation(op)
+            };
+            // 1970-01-05, a Monday, 08:00.
+            let start = (4 * 24 + 8) * hour;
+            let mut m1 = Resource::equipment("M1")
+                .with_unavailable(TimeSlot::new(start + 2 * hour, i64::MAX));
+            if with_calendar {
+                m1.calendar_id = Some(calendar().id);
+            }
+            let request = ScheduleRequest::new(
+                vec![
+                    lot("SHORT", 2, &["M1"]),
+                    lot("LONG", 3, &["M1"]),
+                    lot("EITHER", 3, &["M1", "M2"]),
+                ],
+                vec![m1, Resource::equipment("M2")],
+            )
+            .with_calendar(calendar())
+            .with_start_time(start);
+            let schedule = SimpleScheduler::new()
+                .schedule(&request)
+                .expect("schedules");
+            let on = |op: &str| {
+                schedule
+                    .assignments
+                    .iter()
+                    .find(|a| a.operation_id == op)
+                    .map(|a| (a.resource_id.as_str(), a.start_ms - start))
+            };
+            assert_eq!(on("SHORT-1"), Some(("M1", 0)));
+            assert_eq!(on("LONG-1"), None);
+            assert_eq!(on("EITHER-1"), Some(("M2", 0)));
+            assert!(schedule.violations.iter().any(|v| v.target_id == "LONG-1"));
+        }
+    }
+}
+
+/// A daily window that never meets the working hours: nowhere to run, said so.
+#[test]
+fn a_daily_window_outside_the_shifts_is_reported() {
+    let mut op = Operation::new("O1", "J1", 1)
+        .with_time(0, 3_600_000, 0)
+        .with_daily_work_window(DailyWorkWindow::from_hm(1, 0, 3, 0));
+    op.interruptible = false;
+    let request = ScheduleRequest::new(vec![Job::new("J1").with_operation(op)], vec![])
+        .with_calendar(Calendar::default_day());
+    let schedule = SimpleScheduler::new()
+        .schedule(&request)
+        .expect("schedules");
+    assert!(
+        schedule.assignments.is_empty(),
+        "{:?}",
+        schedule.assignments
+    );
+    assert!(schedule.violations.iter().any(|v| v.target_id == "O1"));
+}

@@ -340,7 +340,8 @@ public class Operation
     }
 
     /// <summary>
-    /// 일일 작업시간 제약 설정
+    /// 일일 작업시간 제약 설정 — 후보 설비 가운데 달력이 있는 첫 설비의 달력(없으면 요청의 첫 달력)의 시간대로 읽고,
+    /// 시간대가 없으면 UTC 다.
     /// </summary>
     public Operation WithDailyWorkWindow(TimeSpan begin, TimeSpan end)
     {

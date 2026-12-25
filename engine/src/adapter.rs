@@ -28,6 +28,9 @@ use crate::{Calendar, ResourceKind, ResourceType, ScheduleRequest};
 /// fraction of the worker) is a whole usage: 0.5 takes 500.
 const WORKER_UNITS: i32 = 1_000;
 
+/// An instant before any request's, far enough from the ends of `i64` to add to.
+const BEFORE_ALL_MS: i64 = i64::MIN / 4;
+
 /// How far ahead a shift calendar is laid out as working windows.
 const CALENDAR_HORIZON_MS: i64 = 366 * 24 * 3_600_000;
 
@@ -85,8 +88,15 @@ pub fn to_problem(request: &ScheduleRequest) -> Adapted {
                     .calendar
                     .take()
                     .unwrap_or_else(|| USCalendar::new(format!("{}:unavailable", r.id)));
+                // A slot past the end of what is laid out has no end: without
+                // windows of its own the resource would work again after it.
+                let horizon = request.start_time_ms + CALENDAR_HORIZON_MS;
+                let endless = |slot: &crate::TimeSlot| slot.end_ms > horizon;
+                if calendar.time_windows.is_empty() && r.unavailable.iter().any(endless) {
+                    calendar = calendar.with_window(BEFORE_ALL_MS, horizon);
+                }
                 for slot in &r.unavailable {
-                    calendar = calendar.with_blocked(slot.start_ms, slot.end_ms);
+                    calendar = calendar.with_blocked(slot.start_ms, slot.end_ms.min(horizon));
                 }
                 out = out.with_calendar(calendar);
             }
@@ -104,6 +114,11 @@ pub fn to_problem(request: &ScheduleRequest) -> Adapted {
 
     // u-aps runs an operation without resources on the request's first
     // calendar.
+    let calendar_of: HashMap<&str, &Calendar> = request
+        .resources
+        .iter()
+        .filter_map(|r| Some((r.id.as_str(), *calendars.get(r.calendar_id.as_deref()?)?)))
+        .collect();
     let default_calendar = request
         .calendars
         .first()
@@ -314,7 +329,15 @@ pub fn to_problem(request: &ScheduleRequest) -> Adapted {
                     .flatten();
                 let daily = op
                     .daily_work_window
-                    .map(|w| daily_windows(w, request.start_time_ms));
+                    .map(|w| {
+                        let clock = op
+                            .required_resources
+                            .iter()
+                            .flat_map(|r| &r.candidates)
+                            .find_map(|id| calendar_of.get(id.as_str()).copied())
+                            .or(request.calendars.first());
+                        daily_windows(w, clock.map(|c| &c.utc_offsets), request.start_time_ms)
+                    });
                 let own = match (own, daily) {
                     (Some(a), Some(b)) => Some(intersection(&a, &b)),
                     (a, b) => a.or(b),
@@ -759,10 +782,15 @@ fn worker_skills(request: &ScheduleRequest, worker_id: &str) -> Vec<String> {
     types.into_iter().map(str::to_string).collect()
 }
 
-/// A daily work window's hours (UTC minute of day, as u-aps reads them — an
-/// end before the begin runs past midnight) from the day before `start_ms`
-/// over [`CALENDAR_HORIZON_MS`]. Begin and end the same: the whole day.
-fn daily_windows(window: crate::DailyWorkWindow, start_ms: i64) -> USCalendar {
+/// A daily work window's hours -- minutes of the day on the wall clock `clock`
+/// gives (UTC without one), an end before the begin running past midnight --
+/// from the day before `start_ms` over [`CALENDAR_HORIZON_MS`]. Begin and end
+/// the same: the whole day.
+fn daily_windows(
+    window: crate::DailyWorkWindow,
+    clock: Option<&crate::UtcOffsets>,
+    start_ms: i64,
+) -> USCalendar {
     const MINUTE: i64 = 60_000;
     const DAY: i64 = 24 * 60 * MINUTE;
     let mut out = USCalendar::new("daily_work_window");
@@ -776,10 +804,19 @@ fn daily_windows(window: crate::DailyWorkWindow, start_ms: i64) -> USCalendar {
     } else {
         DAY - begin + end
     };
-    let first = start_ms.div_euclid(DAY) * DAY - DAY;
+    let to_utc = |local: i64| clock.map_or(local, |c| c.to_utc(local));
+    let first = clock
+        .map_or(start_ms, |c| c.to_local(start_ms))
+        .div_euclid(DAY)
+        * DAY
+        - DAY;
     let mut day = first;
     while day < start_ms + CALENDAR_HORIZON_MS {
-        out = out.with_window(day + begin, day + begin + length);
+        let (from, to) = (to_utc(day + begin), to_utc(day + begin + length));
+        // Hours a clock change skips are no hours.
+        if from < to {
+            out = out.with_window(from, to);
+        }
         day += DAY;
     }
     out
@@ -813,7 +850,7 @@ fn intersection(a: &USCalendar, b: &USCalendar) -> USCalendar {
     }
     // Nothing in common: never working, not «always» (no windows).
     if out.time_windows.is_empty() {
-        out = out.with_blocked(i64::MIN, i64::MAX);
+        out = out.with_window(BEFORE_ALL_MS, BEFORE_ALL_MS + 1);
     }
     out
 }

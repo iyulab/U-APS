@@ -124,6 +124,7 @@ internal sealed class ScheduleRequestDocument
     public MaterialManager? MaterialManager { get; set; }
     public OutsourcingManagerDocument? OutsourcingManager { get; set; }
     public DispatchingConfig? DispatchingConfig { get; set; }
+    public List<Assignment>? FixedAssignments { get; set; }
     public OptionsDocument? Options { get; set; }
 
     public static ScheduleRequestDocument From(ScheduleRequest r) => new()
@@ -139,7 +140,8 @@ internal sealed class ScheduleRequestDocument
         MaterialManager = r.MaterialManager,
         OutsourcingManager = r.OutsourcingManager is { } vendors ? new() { Providers = [.. vendors.Providers] } : null,
         DispatchingConfig = r.DispatchingConfig,
-        Options = new() { StartTimeMs = r.StartTimeMs },
+        FixedAssignments = Items(r.FixedAssignments),
+        Options = new() { StartTimeMs = r.StartTimeMs, Algorithm = r.Algorithm, TimeoutMs = r.TimeoutMs },
     };
 
     public ScheduleRequest ToRequest() => new()
@@ -155,7 +157,10 @@ internal sealed class ScheduleRequestDocument
         MaterialManager = MaterialManager,
         OutsourcingManager = OutsourcingManager?.Providers.Aggregate(new OutsourcingManager(), (m, p) => m.WithProvider(p)),
         DispatchingConfig = DispatchingConfig,
+        FixedAssignments = FixedAssignments ?? [],
         StartTimeMs = Options?.StartTimeMs ?? 0,
+        Algorithm = Options?.Algorithm,
+        TimeoutMs = Options?.TimeoutMs,
     };
 
     /// <summary>The value, or <c>null</c> — left out of the file — when it is what a reader assumes without it.</summary>
@@ -169,6 +174,8 @@ internal sealed class ScheduleRequestDocument
 internal sealed class OptionsDocument
 {
     public long StartTimeMs { get; set; }
+    public SchedulingAlgorithm? Algorithm { get; set; }
+    public long? TimeoutMs { get; set; }
 }
 
 internal sealed class JobDocument

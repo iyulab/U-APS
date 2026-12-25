@@ -23,6 +23,8 @@ public class SimulationSession
     private List<Job> _workingJobs;
     private List<Resource> _workingResources;
     private readonly HashSet<string> _disabledResources = [];
+    // 고장 · 결근 이벤트가 더한 불가용 구간
+    private readonly List<(string ResourceId, TimeSlot Slot)> _outages = [];
 
     // Current state
     private Schedule? _currentSchedule;
@@ -304,11 +306,7 @@ public class SimulationSession
 
     private Schedule RescheduleKeeping(Schedule previous, ScheduleEvent scheduleEvent, RescheduleStrategy strategy)
     {
-        var effectiveJobs = ApplyResourceConstraints(_workingJobs);
-        var effectiveResources = _workingResources
-            .Where(r => !_disabledResources.Contains(r.Id))
-            .ToList();
-        var request = _settings.WithWork(effectiveJobs, effectiveResources);
+        var request = CurrentRequest();
 
         var result = _client.Reschedule(previous, scheduleEvent, strategy, request);
         if (!result.Success || result.Schedule == null)
@@ -345,16 +343,49 @@ public class SimulationSession
         return Reschedule();
     }
 
+    private Resource Find(string resourceId) => _workingResources.FirstOrDefault(r => r.Id == resourceId)
+        ?? throw new ArgumentException($"Resource not found: {resourceId}");
+
+    /// <summary>고장 · 결근: 그 구간만 일하지 못한다. 구간을 기억해 두어 복구 이벤트가 되돌릴 수 있다.</summary>
+    private void TakeAway(string resourceId, long startMs, long durationMs)
+    {
+        var slot = new TimeSlot(startMs, startMs + durationMs);
+        Find(resourceId).Unavailable.Add(slot);
+        _outages.Add((resourceId, slot));
+        HasChanges = true;
+    }
+
+    /// <summary>복구 · 복귀: 이벤트로 빠진 구간에서 <paramref name="fromMs"/> 이후를 되돌린다 — 정비처럼 달리 정한 불가용은 그대로다.</summary>
+    private void GiveBack(string resourceId, long fromMs)
+    {
+        EnableResource(resourceId);
+        for (var i = _outages.Count - 1; i >= 0; i--)
+        {
+            var (id, slot) = _outages[i];
+            if (id != resourceId || slot.EndMs <= fromMs)
+                continue;
+            var unavailable = Find(resourceId).Unavailable;
+            unavailable.Remove(slot);
+            _outages.RemoveAt(i);
+            if (slot.StartMs < fromMs)
+            {
+                var past = slot with { EndMs = fromMs };
+                unavailable.Add(past);
+                _outages.Insert(i, (resourceId, past));
+            }
+        }
+    }
+
     private void ApplyEventToState(ScheduleEvent evt)
     {
         switch (evt)
         {
             case MachineBreakdownEvent breakdown:
-                DisableResource(breakdown.ResourceId);
+                TakeAway(breakdown.ResourceId, breakdown.StartMs, breakdown.DurationMs);
                 break;
 
             case MachineRecoveredEvent recovered:
-                EnableResource(recovered.ResourceId);
+                GiveBack(recovered.ResourceId, recovered.RecoveredAtMs);
                 break;
 
             case EfficiencyChangeEvent efficiency:
@@ -362,11 +393,11 @@ public class SimulationSession
                 break;
 
             case WorkerUnavailableEvent workerUnavailable:
-                DisableResource(workerUnavailable.WorkerId);
+                TakeAway(workerUnavailable.WorkerId, workerUnavailable.StartMs, workerUnavailable.DurationMs);
                 break;
 
             case WorkerAvailableEvent workerAvailable:
-                EnableResource(workerAvailable.WorkerId);
+                GiveBack(workerAvailable.WorkerId, workerAvailable.AvailableFromMs);
                 break;
 
             case OperationDelayEvent delay:
@@ -447,9 +478,8 @@ public class SimulationSession
 
             // Maintenance: the resource cannot work in that slot.
             case MaintenanceScheduledEvent maintenance:
-                var maintained = _workingResources.FirstOrDefault(r => r.Id == maintenance.ResourceId)
-                    ?? throw new ArgumentException($"Resource not found: {maintenance.ResourceId}");
-                maintained.Unavailable.Add(new TimeSlot(maintenance.StartMs, maintenance.StartMs + maintenance.DurationMs));
+                Find(maintenance.ResourceId).Unavailable
+                    .Add(new TimeSlot(maintenance.StartMs, maintenance.StartMs + maintenance.DurationMs));
                 HasChanges = true;
                 break;
 
@@ -482,13 +512,7 @@ public class SimulationSession
             });
         }
 
-        // Filter out disabled resources from operations
-        var effectiveJobs = ApplyResourceConstraints(_workingJobs);
-        var effectiveResources = _workingResources
-            .Where(r => !_disabledResources.Contains(r.Id))
-            .ToList();
-
-        var request = _settings.WithWork(effectiveJobs, effectiveResources);
+        var request = CurrentRequest();
 
         var result = _client.Schedule(request);
 
@@ -515,25 +539,22 @@ public class SimulationSession
         }
     }
 
-    private List<Job> ApplyResourceConstraints(List<Job> jobs)
+    /// <summary>
+    /// 지금 상태의 요청. 비활성 자원은 기한 없이 불가용으로 넘긴다 — 빼 버리면 그것만 후보로 둔 공정이 요청 전체를
+    /// 거절시키고, 후보에서 지우면 빈 목록이 되어 «아무 설비나» 로 읽힌다.
+    /// </summary>
+    private ScheduleRequest CurrentRequest()
     {
         if (_disabledResources.Count == 0)
-            return jobs;
-
-        // Remove disabled resources from operation candidates
-        var result = CloneJobs(jobs);
-        foreach (var job in result)
-        {
-            foreach (var op in job.Operations)
-            {
-                foreach (var req in op.RequiredResources)
-                {
-                    req.Candidates.RemoveAll(c => _disabledResources.Contains(c));
-                }
-            }
-        }
-        return result;
+            return _settings.WithWork(_workingJobs, _workingResources);
+        var resources = CloneResources(_workingResources);
+        foreach (var r in resources.Where(r => _disabledResources.Contains(r.Id)))
+            r.Unavailable = [new TimeSlot(0, FarFuture)];
+        return _settings.WithWork(_workingJobs, resources);
     }
+
+    // 끝이 없는 구간: 엔진은 이 뒤에 자리를 찾지 못한다
+    private const long FarFuture = long.MaxValue;
 
     // ===== 비교 =====
 
@@ -631,6 +652,7 @@ public class SimulationSession
         _workingJobs = CloneJobs(_baselineJobs);
         _workingResources = CloneResources(_baselineResources);
         _disabledResources.Clear();
+        _outages.Clear();
         _currentSchedule = _baselineSchedule;
         HasChanges = false;
         return this;

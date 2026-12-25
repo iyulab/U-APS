@@ -81,10 +81,7 @@ public class SchedulerClient : IDisposable
         var engineEvent = EngineEvents.ToEngine(scheduleEvent)
             ?? throw new ArgumentException(
                 $"The engine does not reschedule a {scheduleEvent.GetType().Name}.", nameof(scheduleEvent));
-        var jobOf = request.Jobs
-            .SelectMany(j => j.Operations.Select(o => (Operation: o.Id, Job: j.Id)))
-            .GroupBy(x => x.Operation)
-            .ToDictionary(g => g.Key, g => g.First().Job);
+        var jobOf = JobOfOperation(request);
         var assignments = new JsonArray();
         foreach (var a in previous.Assignments)
         {
@@ -157,10 +154,32 @@ public class SchedulerClient : IDisposable
             Calendars = request.Calendars.Count > 0
                 ? request.Calendars.Select(c => c.ToEngineDto(request.StartTimeMs)).ToList()
                 : null,
+            Algorithm = request.Algorithm?.ToString(),
+            TimeoutMs = request.TimeoutMs,
+            FixedAssignments = request.FixedAssignments.Count > 0 ? FixedRows(request) : null,
         };
 
         return JsonSerializer.Serialize(requestDto, SchedulerJsonContext.Default.ScheduleRequestDto);
     }
+
+    private static List<FixedAssignmentDto> FixedRows(ScheduleRequest request)
+    {
+        var jobOf = JobOfOperation(request);
+        return request.FixedAssignments.Select(a => new FixedAssignmentDto
+        {
+            OperationId = a.OperationId,
+            JobId = jobOf.GetValueOrDefault(a.OperationId, string.Empty),
+            ResourceId = a.ResourceId,
+            StartMs = a.StartMs,
+            EndMs = a.EndMs,
+            Part = a.Part is { } p ? new AssignmentPartDto { Index = p.Index, WorkMs = p.WorkMs } : null,
+        }).ToList();
+    }
+
+    private static Dictionary<string, string> JobOfOperation(ScheduleRequest request) => request.Jobs
+        .SelectMany(j => j.Operations.Select(o => (Operation: o.Id, Job: j.Id)))
+        .GroupBy(x => x.Operation)
+        .ToDictionary(g => g.Key, g => g.First().Job);
 
     private static ScheduleResult ParseScheduleResult(string resultJson, long startTimeMs)
     {
@@ -333,6 +352,45 @@ public class ScheduleRequest
     /// 외주 관리자 (외주 공급업체 및 리드타임 관리)
     /// </summary>
     public OutsourcingManager? OutsourcingManager { get; set; }
+
+    /// <summary>
+    /// The algorithm that schedules the request; <c>null</c> (the default) dispatches by <see cref="DispatchingConfig"/>.
+    /// A local rescheduling strategy places what it moves by dispatching, whatever is set here.
+    /// </summary>
+    public SchedulingAlgorithm? Algorithm { get; set; }
+
+    /// <summary>
+    /// How long a searching <see cref="Algorithm"/> may run, in milliseconds; <c>null</c> leaves the engine's 60 s.
+    /// Dispatching does not read it.
+    /// </summary>
+    public long? TimeoutMs { get; set; }
+
+    /// <summary>
+    /// Assignments to keep as they are — work already started, a confirmed plan. The rest is placed around them; one
+    /// that breaks the request (its resource unavailable then, …) is refused, never moved. An operation that holds
+    /// several resources is kept with one row per resource. Read by dispatching only: with an
+    /// <see cref="Algorithm"/> set, the engine refuses the request.
+    /// </summary>
+    public List<Assignment> FixedAssignments { get; set; } = [];
+}
+
+/// <summary>What schedules a request — the engine's algorithms.</summary>
+public enum SchedulingAlgorithm
+{
+    /// <summary>Dispatching, through the engine's validating path.</summary>
+    Simple,
+    /// <summary>Genetic algorithm.</summary>
+    GeneticAlgorithm,
+    /// <summary>The genetic algorithm's search with the production budget.</summary>
+    Production,
+    /// <summary>The genetic algorithm's search with the dynamic scheduler's budget.</summary>
+    Dynamic,
+    /// <summary>The exact solver; refuses a request it cannot state.</summary>
+    CpSat,
+    /// <summary>Chosen by the size and kind of the request.</summary>
+    Auto,
+    /// <summary>The exact solver, then the genetic algorithm.</summary>
+    Hybrid,
 }
 
 /// <summary>
@@ -849,6 +907,20 @@ internal class ScheduleRequestDto
     public MaterialManagerDto? MaterialManager { get; set; }
     public OutsourcingManagerDto? OutsourcingManager { get; set; }
     public List<CalendarDto>? Calendars { get; set; }
+    public string? Algorithm { get; set; }
+    public long? TimeoutMs { get; set; }
+    public List<FixedAssignmentDto>? FixedAssignments { get; set; }
+}
+
+internal class FixedAssignmentDto
+{
+    public string OperationId { get; set; } = string.Empty;
+    public string JobId { get; set; } = string.Empty;
+    public string ResourceId { get; set; } = string.Empty;
+    public long StartMs { get; set; }
+    public long EndMs { get; set; }
+    public long SetupMs { get; set; }
+    public AssignmentPartDto? Part { get; set; }
 }
 
 internal class DispatchingConfigDto

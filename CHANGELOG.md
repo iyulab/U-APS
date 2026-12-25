@@ -18,6 +18,26 @@ published to a registry — it ships inside those packages.
 - `Operation.TransitTimeMs` (`transit_time_ms`) is applied: the job's next operation starts at least that long after
   this one ends. It holds no resource and passes through breaks and closed hours. A site transition between the two
   passes during it. When the next operation overlaps this one it is not applied, and the result's violations say so.
+- SDK: `ScheduleRequest.Algorithm` and `TimeoutMs` choose among the engine's algorithms and bound a search;
+  `ScheduleRequest.FixedAssignments` keeps assignments as they are (work already started, a confirmed plan) and places
+  the rest around them. The three are in the request's JSON file too. Without them a request is scheduled as before.
+
+### Fixed
+
+- SDK: `MachineBreakdownEvent` and `WorkerUnavailableEvent` take the resource away from `StartMs` for `DurationMs`. They
+  removed it for good, whatever the times. `MachineRecoveredEvent` and `WorkerAvailableEvent` give back what is left of
+  that time.
+- SDK: an operation whose candidate machines are all disabled is reported as not placed, and the rest is scheduled. It
+  ran on any other machine.
+- A local rescheduling strategy (`RightShift`, `AOR`, `Partial`) no longer fails with "the schedule breaks the request"
+  when an operation it moves is followed by one it kept: what follows moves too. A maintenance event counts the
+  operations inside its time as affected, as a breakdown does.
+- An unavailable slot that runs past the planning year has no end: an operation only that resource can run is reported
+  as not placed. It was placed after the slot, or the engine ended the caller's process.
+- A panic inside the engine is a failed result; it ended the caller's process.
+- A reschedule keeps the request's own `fixed_assignments`; a local strategy dropped them.
+- A daily work window is read in the calendar's time zone, as its shifts and breaks are, not in UTC: that of the first
+  candidate machine with a calendar, or of the request's first calendar.
 
 ### Changed
 

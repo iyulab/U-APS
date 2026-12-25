@@ -567,7 +567,7 @@ pub enum RescheduleStrategy {
 시뮬레이션 세션에서 이벤트 적용
 
 ```csharp
-var session = SimulationSession.Create(client, request);
+var session = SimulationSession.Create(request);
 
 // 단일 이벤트 적용
 var breakdown = MachineBreakdownEvent.Create("M1", startMs, durationMs);
@@ -576,6 +576,19 @@ var newSchedule = session.ApplyEvent(breakdown);
 // 복수 이벤트 적용
 var events = new[] { event1, event2, event3 };
 var finalSchedule = session.ApplyEvents(events);
+```
+
+고장(`MachineBreakdownEvent`) · 결근(`WorkerUnavailableEvent`)은 `StartMs` 부터 `DurationMs` 동안만 자원을 뺀다. 복구(`MachineRecoveredEvent`) · 복귀(`WorkerAvailableEvent`)는 그 구간의 남은 부분을 되돌리고, 정비로 정한 불가용은 그대로 둔다. 자원을 기한 없이 빼려면 `DisableResource` 를 쓴다.
+
+### 알고리즘과 유지할 배정 (SDK)
+
+```csharp
+// 이미 시작한 공정은 그 자리에 두고 나머지를 둘레에 놓는다 (디스패칭만 읽는다)
+request.FixedAssignments = [new Assignment { OperationId = "O1", ResourceId = "M1", StartMs = start, EndMs = end }];
+
+// 또는 탐색 알고리즘을 고른다 — 유지할 배정과 함께 쓰면 거절된다
+request.Algorithm = SchedulingAlgorithm.GeneticAlgorithm;
+request.TimeoutMs = 10_000;
 ```
 
 ---

@@ -248,3 +248,200 @@ fn later_steps_move_with_the_affected_one(written_down: bool) {
         );
     }
 }
+
+/// Steps of a job, each `(machines, hours)`, uninterruptible.
+fn chain(job: &str, steps: &[(&[&str], i64)]) -> Job {
+    steps
+        .iter()
+        .enumerate()
+        .fold(Job::new(job), |j, (k, (machines, hours))| {
+            let mut step = Operation::new(format!("{job}-{}", k + 1), job, k as i32 + 1)
+                .with_time(0, hours * HOUR, 0)
+                .with_equipment(machines.iter().map(|m| m.to_string()).collect());
+            step.interruptible = false;
+            j.with_operation(step)
+        })
+}
+
+const LOCAL: [RescheduleStrategy; 3] = [
+    RescheduleStrategy::RightShift,
+    RescheduleStrategy::AOR,
+    RescheduleStrategy::Partial,
+];
+
+#[test]
+fn a_maintenance_moves_what_follows_the_operation_it_pushes_back() {
+    // A-1 on M1 0..2, A-2 on M2 2..4; M1 is maintained 1..3.
+    let jobs = || vec![chain("A", &[(&["M1"], 2), (&["M2"], 2)])];
+    let request = |m1: Resource| {
+        ScheduleRequest::new(jobs(), vec![m1, Resource::equipment("M2")]).with_start_time(0)
+    };
+    let before = SimpleScheduler::new()
+        .schedule(&request(Resource::equipment("M1")))
+        .expect("schedules");
+    let after = request(Resource::equipment("M1").with_unavailable(TimeSlot::new(HOUR, 3 * HOUR)));
+    let event = ScheduleEvent::MaintenanceScheduled {
+        resource_id: "M1".into(),
+        start_ms: HOUR,
+        duration_ms: 2 * HOUR,
+    };
+    for strategy in LOCAL {
+        let result = Rescheduler::new()
+            .reschedule_request(&before, &event, Some(strategy), &after)
+            .expect("reschedules");
+        assert_eq!(
+            on(&result.schedule, "A-1"),
+            [("M1".to_string(), 3 * HOUR, 5 * HOUR)]
+        );
+        assert_eq!(
+            on(&result.schedule, "A-2"),
+            [("M2".to_string(), 5 * HOUR, 7 * HOUR)]
+        );
+        assert_eq!(result.affected_operations, ["A-1", "A-2"]);
+        assert!(result.schedule.violations.is_empty());
+    }
+}
+
+/// What the request forbids beyond the event moves with what follows it too: a
+/// slot the event does not name, a machine that is no longer a candidate.
+#[test]
+fn what_follows_a_released_assignment_is_released_with_it() {
+    let event = ScheduleEvent::OperationDelay {
+        operation_id: "B-1".into(),
+        delay_ms: 0,
+    };
+    let request = |first: &[&str], m1: Resource| {
+        ScheduleRequest::new(
+            vec![
+                chain("A", &[(first, 2), (&["M2"], 2)]),
+                chain("B", &[(&["M4"], 1)]),
+            ],
+            vec![
+                m1,
+                Resource::equipment("M2"),
+                Resource::equipment("M3").with_unavailable(TimeSlot::new(0, 3 * HOUR)),
+                Resource::equipment("M4"),
+            ],
+        )
+        .with_start_time(0)
+    };
+    let before = SimpleScheduler::new()
+        .schedule(&request(&["M1", "M3"], Resource::equipment("M1")))
+        .expect("schedules");
+    assert_eq!(on(&before, "A-1"), [("M1".to_string(), 0, 2 * HOUR)]);
+    let slot = Resource::equipment("M1").with_unavailable(TimeSlot::new(HOUR, 3 * HOUR));
+    for (after, machine) in [
+        (request(&["M1"], slot), "M1"),
+        (request(&["M3"], Resource::equipment("M1")), "M3"),
+    ] {
+        for strategy in LOCAL {
+            let result = Rescheduler::new()
+                .reschedule_request(&before, &event, Some(strategy), &after)
+                .unwrap_or_else(|e| panic!("{machine} {strategy:?}: {e}"));
+            assert_eq!(
+                on(&result.schedule, "A-1"),
+                [(machine.to_string(), 3 * HOUR, 5 * HOUR)]
+            );
+            assert_eq!(
+                on(&result.schedule, "A-2"),
+                [("M2".to_string(), 5 * HOUR, 7 * HOUR)]
+            );
+        }
+    }
+}
+
+/// Whatever the event moves, a local strategy ends in a schedule the request
+/// admits: random flexible jobs, a slot on a random machine.
+#[test]
+fn a_local_strategy_always_reaches_a_schedule() {
+    let mut state = 0x9E37_79B9_7F4A_7C15u64;
+    let mut next = |n: u64| {
+        state ^= state << 13;
+        state ^= state >> 7;
+        state ^= state << 17;
+        (state % n) as i64
+    };
+    let machines = ["M1", "M2", "M3"];
+    for case in 0..60 {
+        let jobs: Vec<Job> = (0..5)
+            .map(|j| {
+                let steps: Vec<(Vec<&str>, i64)> = (0..3)
+                    .map(|_| {
+                        let first = next(3) as usize;
+                        let mut on = vec![machines[first]];
+                        if next(2) == 0 {
+                            on.push(machines[(first + 1) % 3]);
+                        }
+                        (on, 1 + next(4))
+                    })
+                    .collect();
+                let steps: Vec<(&[&str], i64)> =
+                    steps.iter().map(|(m, h)| (m.as_slice(), *h)).collect();
+                chain(&format!("J{j}"), &steps)
+            })
+            .collect();
+        let hit = next(3) as usize;
+        let (from, hours) = (next(12) * HOUR, 1 + next(6));
+        let request = |slot: Option<TimeSlot>| {
+            let resources = machines
+                .iter()
+                .enumerate()
+                .map(|(i, m)| match slot.clone() {
+                    Some(slot) if i == hit => Resource::equipment(*m).with_unavailable(slot),
+                    _ => Resource::equipment(*m),
+                })
+                .collect();
+            ScheduleRequest::new(jobs.clone(), resources).with_start_time(0)
+        };
+        let before = SimpleScheduler::new()
+            .schedule(&request(None))
+            .expect("schedules");
+        let after = request(Some(TimeSlot::new(from, from + hours * HOUR)));
+        let (resource_id, start_ms, duration_ms) = (machines[hit].into(), from, hours * HOUR);
+        let event = if case % 2 == 0 {
+            ScheduleEvent::MachineBreakdown {
+                resource_id,
+                start_ms,
+                duration_ms,
+            }
+        } else {
+            ScheduleEvent::MaintenanceScheduled {
+                resource_id,
+                start_ms,
+                duration_ms,
+            }
+        };
+        for strategy in LOCAL {
+            let result = Rescheduler::new()
+                .reschedule_request(&before, &event, Some(strategy), &after)
+                .unwrap_or_else(|e| panic!("case {case} {strategy:?}: {e}"));
+            assert_eq!(result.schedule.assignments.len(), 15);
+            assert!(result.schedule.violations.is_empty(), "case {case}");
+        }
+    }
+}
+
+#[test]
+fn a_reschedule_keeps_the_requests_own_pins() {
+    let pin = Assignment::new("C-1", "C", "M2", 10 * HOUR, 13 * HOUR);
+    let pinned = |m1: Resource| request(m1).with_fixed_assignments(vec![pin.clone()]);
+    let before = SimpleScheduler::new()
+        .schedule(&pinned(Resource::equipment("M1")))
+        .expect("schedules");
+    let after = pinned(Resource::equipment("M1").with_unavailable(TimeSlot::new(HOUR, 6 * HOUR)));
+    let event = ScheduleEvent::MachineBreakdown {
+        resource_id: "M1".into(),
+        start_ms: HOUR,
+        duration_ms: 5 * HOUR,
+    };
+    for strategy in LOCAL.into_iter().chain([RescheduleStrategy::Full]) {
+        let result = Rescheduler::new()
+            .reschedule_request(&before, &event, Some(strategy), &after)
+            .expect("reschedules");
+        assert_eq!(
+            on(&result.schedule, "C-1"),
+            [("M2".to_string(), 10 * HOUR, 13 * HOUR)],
+            "{strategy:?}"
+        );
+    }
+}
