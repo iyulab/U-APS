@@ -41,6 +41,9 @@ struct FfiScheduleRequest {
     /// minimizes, 0 to 1 — left out, makespan plus a tenth of the tardiness.
     #[serde(default)]
     tardiness_weight: Option<f64>,
+    /// Whether a genetic search places its schedules on several threads.
+    #[serde(default)]
+    parallel: Option<bool>,
     #[serde(default)]
     validate_input: Option<bool>,
     // 확장 필드 (Optional)
@@ -231,6 +234,7 @@ unsafe fn schedule_json(request_json: *const c_char, result_ptr: *mut *mut c_cha
                 tardiness_weight: ffi_request
                     .tardiness_weight
                     .unwrap_or(DEFAULT_TARDINESS_WEIGHT),
+                parallel: ffi_request.parallel.unwrap_or(false),
                 ..Default::default()
             };
 

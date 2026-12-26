@@ -13,6 +13,17 @@ published to a registry — it ships inside those packages.
 
 ## [Unreleased]
 
+### Added
+
+- `parallel` in a request (SDK `ScheduleRequest.Parallel`, `parallel` in the `options` of a request file): a genetic search
+  places the schedules of a generation on several threads, one per core or `RAYON_NUM_THREADS`, and so tries more of
+  them in its time. Off by default.
+
+### Changed
+
+- The dispatch search also moves tasks around their slack, so a late plan is improved further in the same time. The same
+  seed gives another schedule than before. Requires u-schedule 0.41.
+
 ## [1.14.0] - 2026-12-26
 
 ### Added

@@ -89,6 +89,7 @@ let found = SimpleScheduler::new().search(&request, &params, DEFAULT_TARDINESS_W
 - `elite_ratio` - 엘리트 비율 (기본: 0.1)
 - `convergence_generations` - 개선 없는 세대가 이만큼 이어지면 멈춤 (기본: 30)
 - `time_limit_ms` - 시간 제한 (없으면 30 초)
+- `parallel` - 한 세대의 후보를 여러 스레드로 배치 (기본: 꺼짐). 스레드 수는 코어 수 또는 `RAYON_NUM_THREADS`. 요청의 최상위 `parallel` 로도 켠다
 - `tournament_size` · `convergence_threshold` - 받지만 읽지 않는다(예전 요청 호환 — 보내도 되고 안 보내도 된다)
 
 ---
@@ -592,6 +593,7 @@ request.FixedAssignments = [new Assignment { OperationId = "O1", ResourceId = "M
 // 또는 탐색 알고리즘을 고른다 — 유지할 배정과 함께 쓰면 거절된다
 request.Algorithm = SchedulingAlgorithm.GeneticAlgorithm;
 request.TimeoutMs = 10_000;
+request.Parallel = true; // 여러 스레드로 탐색한다 (기본: 하나)
 request.TardinessWeight = 1; // 지각 합만 줄인다 (null: 계획의 길이 + 지각 합의 1/10)
 
 var search = client.Schedule(request).Search!;

@@ -155,10 +155,13 @@ public class SessionOutageTests
             Algorithm = SchedulingAlgorithm.GeneticAlgorithm,
             TimeoutMs = 2_000,
             TardinessWeight = 1,
+            Parallel = true,
         };
         using var client = new SchedulerClient();
 
-        var result = client.Schedule(ScheduleRequestJson.Read(ScheduleRequestJson.Write(request)));
+        var read = ScheduleRequestJson.Read(ScheduleRequestJson.Write(request));
+        read.Parallel.Should().BeTrue();
+        var result = client.Schedule(read);
 
         result.Success.Should().BeTrue(result.Error ?? "");
         var search = result.Search!;

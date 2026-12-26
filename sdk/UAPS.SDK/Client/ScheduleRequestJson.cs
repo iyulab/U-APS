@@ -141,7 +141,7 @@ internal sealed class ScheduleRequestDocument
         OutsourcingManager = r.OutsourcingManager is { } vendors ? new() { Providers = [.. vendors.Providers] } : null,
         DispatchingConfig = r.DispatchingConfig,
         FixedAssignments = Items(r.FixedAssignments),
-        Options = new() { StartTimeMs = r.StartTimeMs, Algorithm = r.Algorithm, TimeoutMs = r.TimeoutMs, TardinessWeight = r.TardinessWeight },
+        Options = new() { StartTimeMs = r.StartTimeMs, Algorithm = r.Algorithm, TimeoutMs = r.TimeoutMs, TardinessWeight = r.TardinessWeight, Parallel = r.Parallel ? true : null },
     };
 
     public ScheduleRequest ToRequest() => new()
@@ -162,6 +162,7 @@ internal sealed class ScheduleRequestDocument
         Algorithm = Options?.Algorithm,
         TimeoutMs = Options?.TimeoutMs,
         TardinessWeight = Options?.TardinessWeight,
+        Parallel = Options?.Parallel ?? false,
     };
 
     /// <summary>The value, or <c>null</c> — left out of the file — when it is what a reader assumes without it.</summary>
@@ -178,6 +179,7 @@ internal sealed class OptionsDocument
     public SchedulingAlgorithm? Algorithm { get; set; }
     public long? TimeoutMs { get; set; }
     public double? TardinessWeight { get; set; }
+    public bool? Parallel { get; set; }
 }
 
 internal sealed class JobDocument

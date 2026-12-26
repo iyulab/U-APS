@@ -157,6 +157,7 @@ public class SchedulerClient : IDisposable
             Algorithm = request.Algorithm?.ToString(),
             TimeoutMs = request.TimeoutMs,
             TardinessWeight = request.TardinessWeight,
+            Parallel = request.Parallel ? true : null,
             FixedAssignments = request.FixedAssignments.Count > 0 ? FixedRows(request) : null,
         };
 
@@ -373,6 +374,13 @@ public class ScheduleRequest
     /// is the length plus a tenth of the tardiness. Dispatching and the exact solver do not read it.
     /// </summary>
     public double? TardinessWeight { get; set; }
+
+    /// <summary>
+    /// Whether a searching <see cref="Algorithm"/> tries schedules on several threads — one per core, or
+    /// <c>RAYON_NUM_THREADS</c> — and so tries more of them in <see cref="TimeoutMs"/>. Off by default: a host that
+    /// schedules several requests at once has its cores in use already. Dispatching and the exact solver do not read it.
+    /// </summary>
+    public bool Parallel { get; set; }
 
     /// <summary>
     /// Assignments to keep as they are — work already started, a confirmed plan. The rest is placed around them; one
@@ -959,6 +967,7 @@ internal class ScheduleRequestDto
     public string? Algorithm { get; set; }
     public long? TimeoutMs { get; set; }
     public double? TardinessWeight { get; set; }
+    public bool? Parallel { get; set; }
     public List<FixedAssignmentDto>? FixedAssignments { get; set; }
 }
 

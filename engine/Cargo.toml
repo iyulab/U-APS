@@ -10,7 +10,7 @@ crate-type = ["cdylib", "rlib"]
 
 [dependencies]
 u-metaheur = { version = "0.21", features = ["serde"] }
-u-schedule = "0.40"
+u-schedule = { version = "0.41", features = ["parallel"] }
 serde = { version = "1.0", features = ["derive"] }
 serde_json = "1.0"
 rand = "0.10"

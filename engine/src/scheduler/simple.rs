@@ -253,7 +253,8 @@ impl SimpleScheduler {
             .with_population_size(params.population_size)
             .with_max_generations(params.max_generations)
             .with_elite_fraction(params.elite_ratio)
-            .with_stagnation_limit(params.convergence_generations);
+            .with_stagnation_limit(params.convergence_generations)
+            .with_parallel(params.parallel);
         let limit = params.time_limit_ms.unwrap_or(DEFAULT_SEARCH_TIME_LIMIT_MS);
         config = config.with_time_limit_ms(u64::try_from(limit).unwrap_or(0));
         super::placement::search(request, config, tardiness_weight)
@@ -277,6 +278,7 @@ impl SimpleScheduler {
             .with_max_generations(params.max_generations)
             .with_elite_ratio(params.elite_ratio)
             .with_stagnation_limit(params.convergence_generations)
+            .with_parallel(params.parallel)
             .with_time_limit_ms(u64::try_from(limit).unwrap_or(0));
         super::placement::sequence_search(request, config, tardiness_weight)
     }

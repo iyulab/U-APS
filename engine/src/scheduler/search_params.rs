@@ -18,6 +18,11 @@ pub struct GaParams {
     pub convergence_generations: usize,
     /// Time limit in milliseconds (None = no limit).
     pub time_limit_ms: Option<i64>,
+    /// Places a generation's schedules on several threads: as many as the
+    /// machine has cores, or `RAYON_NUM_THREADS`. Off, a search keeps to one,
+    /// as a host that schedules several requests at once wants.
+    #[serde(default)]
+    pub parallel: bool,
 }
 
 /// The weight of total tardiness against makespan a search has when the request
@@ -59,6 +64,7 @@ impl Default for GaParams {
             elite_ratio: 0.1,
             convergence_generations: 30,
             time_limit_ms: None,
+            parallel: false,
         }
     }
 }
@@ -72,6 +78,7 @@ impl GaParams {
             elite_ratio: 0.1,
             convergence_generations: 30,
             time_limit_ms: Some(30_000),
+            parallel: false,
         }
     }
 }

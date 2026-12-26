@@ -97,6 +97,9 @@ pub struct EngineConfig {
     /// 유전 탐색이 총 지각을 완료 시각에 견주는 무게(0 이면 완료 시각만, 1 이면 총 지각만) —
     /// 탐색하지 않는 알고리즘(Simple · CpSat)은 읽지 않는다.
     pub tardiness_weight: f64,
+    /// 유전 탐색이 한 세대를 여러 스레드로 배치한다 — `ga_params.parallel` 로도 켤 수 있다.
+    /// 탐색하지 않는 알고리즘(Simple · CpSat)은 읽지 않는다.
+    pub parallel: bool,
 }
 
 impl Default for EngineConfig {
@@ -122,6 +125,7 @@ impl Default for EngineConfig {
             verbose_logging: false,
             timeout_ms: Some(DEFAULT_ENGINE_TIMEOUT_MS), // 1분 기본 타임아웃
             tardiness_weight: DEFAULT_TARDINESS_WEIGHT,
+            parallel: false,
         }
     }
 }
@@ -518,8 +522,9 @@ impl SchedulingEngine {
         jobs: &[Job],
         resources: &[Resource],
         start_time_ms: i64,
-        params: GaParams,
+        mut params: GaParams,
     ) -> Result<Schedule> {
+        params.parallel |= self.config.parallel;
         let request = self.build_schedule_request(jobs, resources, start_time_ms);
         // A request the exact model states whole is a flexible job shop: the
         // operation-sequence search finds far shorter schedules there than a
@@ -1543,7 +1548,13 @@ mod tests {
                 ]
             },
         ));
-        for calendars in [vec![], vec![always]] {
+        // On one thread and on several, by either of the two searches.
+        for (calendars, parallel) in [
+            (vec![], false),
+            (vec![], true),
+            (vec![always.clone()], false),
+            (vec![always], true),
+        ] {
             let mut machine = Resource::equipment("M1");
             machine.calendar_id = calendars.first().map(|c| c.id.clone());
             let run = |tardiness_weight: f64| {
@@ -1556,6 +1567,7 @@ mod tests {
                     }),
                     calendars: calendars.clone(),
                     tardiness_weight,
+                    parallel,
                     ..EngineConfig::default()
                 })
                 .schedule(
