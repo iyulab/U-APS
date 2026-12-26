@@ -140,6 +140,45 @@ public class SessionOutageTests
         result.Schedule!.MakespanMs.Should().Be(4 * Hour);
     }
 
+    /// <summary>One machine, a long job and a short urgent one: length does not care which is first, tardiness does.</summary>
+    [Fact]
+    public void A_search_minimizes_what_the_request_weighs_and_says_how_it_went()
+    {
+        var start = new DateTimeOffset(2026, 12, 28, 0, 0, 0, TimeSpan.Zero);
+        Job Of(string id, long hours, int due) => Job.Create(id).WithDueDate(start.AddHours(due).UtcDateTime)
+            .WithOperation(Operation.Create(id + "1", id, 1).WithTime(0, hours * Hour, 0).WithEquipment("m"));
+        var request = new ScheduleRequest
+        {
+            Jobs = [Of("long", 6, 20), Of("urgent", 1, 1)],
+            Resources = [Resource.Equipment("m")],
+            StartTimeMs = start.ToUnixTimeMilliseconds(),
+            Algorithm = SchedulingAlgorithm.GeneticAlgorithm,
+            TimeoutMs = 2_000,
+            TardinessWeight = 1,
+        };
+        using var client = new SchedulerClient();
+
+        var result = client.Schedule(ScheduleRequestJson.Read(ScheduleRequestJson.Write(request)));
+
+        result.Success.Should().BeTrue(result.Error ?? "");
+        var search = result.Search!;
+        search.TardinessWeight.Should().Be(1);
+        search.Cost.Should().Be(0);
+        search.DispatchingCost.Should().BeGreaterThanOrEqualTo(search.Cost);
+        search.Generations.Should().BePositive();
+        search.StopReason.Should().BeOneOf(SearchStopReason.NoImprovement, SearchStopReason.TimeLimit, SearchStopReason.IterationLimit);
+
+        request.TardinessWeight = 0;
+        client.Schedule(request).Search!.Cost.Should().Be(7 * Hour);
+
+        request.TardinessWeight = 1.5;
+        client.Schedule(request).Error.Should().Contain("tardiness_weight");
+
+        request.TardinessWeight = null;
+        request.Algorithm = null;
+        client.Schedule(request).Search.Should().BeNull();
+    }
+
     /// <summary>13:00–15:00 is read on the calendar's wall clock, as its shifts are.</summary>
     [Fact]
     public void A_daily_work_window_is_read_in_the_calendars_time_zone()

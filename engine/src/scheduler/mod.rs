@@ -44,7 +44,7 @@ pub use pegging::*;
 pub use production::*;
 pub use reschedule::*;
 pub use schedule::*;
-pub use search_params::GaParams;
+pub use search_params::{GaParams, SearchReport, Searched, DEFAULT_TARDINESS_WEIGHT};
 pub use simple::*;
 pub use time_fence::*;
 pub use whatif::*;

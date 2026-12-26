@@ -16,7 +16,8 @@ use u_schedule::models::joint_working_spans;
 use u_schedule::scheduler::{DispatchSearch, SimpleScheduler as USScheduler};
 
 use super::{
-    Assignment, AssignmentPart, ConstraintType, Schedule, ScheduleError, SimpleScheduler, Violation,
+    Assignment, AssignmentPart, ConstraintType, Schedule, ScheduleError, SearchReport, Searched,
+    SimpleScheduler, Violation,
 };
 use crate::adapter::{job_ready_ms, material_delays, outsourced, to_problem, MaterialDelay};
 use crate::models::{SplitReason, Task, WorkingWindowEndReason};
@@ -36,14 +37,46 @@ pub(super) fn search(
     request: &ScheduleRequest,
     config: BrkgaConfig,
     tardiness_weight: f64,
-) -> Result<Schedule, ScheduleError> {
-    place(request, |scheduler, problem, start| {
-        DispatchSearch::new(scheduler, config)
+) -> Result<Searched, ScheduleError> {
+    let mut report = None;
+    let schedule = place(request, |scheduler, problem, start| {
+        let found = DispatchSearch::new(scheduler, config)
             .with_tardiness_weight(tardiness_weight)
             .search(problem, start)
-            .map(|found| found.schedule)
-            .map_err(ScheduleError::Settings)
+            .map_err(ScheduleError::Settings)?;
+        // The search counts makespan on the plan's clock, the report from its start.
+        let until_start = (1.0 - tardiness_weight) * start as f64;
+        report = Some(SearchReport {
+            generations: found.generations,
+            stop_reason: found.stop_reason,
+            tardiness_weight,
+            cost: found.cost - until_start,
+            dispatching_cost: found.dispatching_cost - until_start,
+        });
+        Ok(found.schedule)
+    })?;
+    Ok(Searched {
+        schedule,
+        report: report.expect("a placed request was searched"),
     })
+}
+
+/// `(1 - w)` x the time from `start` to the last end + `w` x the total
+/// tardiness of the jobs, in ms — the cost the searches minimize.
+fn cost(
+    schedule: &u_schedule::models::Schedule,
+    problem: &u_schedule::Problem,
+    start: i64,
+    tardiness_weight: f64,
+) -> f64 {
+    let index = schedule.index();
+    let tardiness: i64 = problem
+        .tasks()
+        .iter()
+        .filter_map(|t| Some(t.tardiness_ms(index.task_completion_time(&t.id)?)))
+        .sum();
+    (1.0 - tardiness_weight) * (schedule.makespan_ms() - start) as f64
+        + tardiness_weight * tardiness as f64
 }
 
 /// `problem` with every task released no earlier than `start`. The models that
@@ -73,20 +106,42 @@ fn released_from(problem: &u_schedule::Problem, start: i64) -> u_schedule::Probl
 /// Only for a request the exact model states whole (the engine's
 /// `cp_unstated` is empty): the chromosome states an operation on one machine
 /// among its candidates after its job's previous one and its dependencies,
-/// from its release -- the same class.
+/// from its release -- the same class. Never worse than the request's own
+/// dispatching rule.
 pub(super) fn sequence_search(
     request: &ScheduleRequest,
     config: u_metaheur::ga::GaConfig,
     tardiness_weight: f64,
-) -> Result<Schedule, ScheduleError> {
+) -> Result<Searched, ScheduleError> {
     use u_metaheur::ga::GaRunner;
     use u_schedule::ga::SchedulingGaProblem;
-    place(request, |_, problem, start| {
+    let mut report = None;
+    let schedule = place(request, |scheduler, problem, start| {
         let ga = SchedulingGaProblem::new(&released_from(problem, start))
             .with_tardiness_weight(tardiness_weight)
-            .expect("the engine's tardiness weight is in [0, 1]");
+            .map_err(|refused| ScheduleError::Refused(vec![refused]))?;
+        let own = scheduler.schedule(problem, start);
+        let dispatching_cost = cost(&own, problem, start, tardiness_weight);
         let found = GaRunner::run(&ga, &config).map_err(ScheduleError::Settings)?;
-        Ok(ga.decode(&found.best))
+        let searched = ga.decode(&found.best);
+        let searched_cost = cost(&searched, problem, start, tardiness_weight);
+        let (schedule, cost) = if searched_cost <= dispatching_cost {
+            (searched, searched_cost)
+        } else {
+            (own, dispatching_cost)
+        };
+        report = Some(SearchReport {
+            generations: found.generations,
+            stop_reason: found.stop_reason,
+            tardiness_weight,
+            cost,
+            dispatching_cost,
+        });
+        Ok(schedule)
+    })?;
+    Ok(Searched {
+        schedule,
+        report: report.expect("a placed request was searched"),
     })
 }
 

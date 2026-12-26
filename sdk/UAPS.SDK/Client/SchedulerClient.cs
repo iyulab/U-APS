@@ -156,6 +156,7 @@ public class SchedulerClient : IDisposable
                 : null,
             Algorithm = request.Algorithm?.ToString(),
             TimeoutMs = request.TimeoutMs,
+            TardinessWeight = request.TardinessWeight,
             FixedAssignments = request.FixedAssignments.Count > 0 ? FixedRows(request) : null,
         };
 
@@ -197,6 +198,7 @@ public class SchedulerClient : IDisposable
         {
             Success = response.Success,
             Schedule = response.Schedule != null ? MapSchedule(response.Schedule, startTimeMs) : null,
+            Search = response.Search,
             Error = response.Error
         };
     }
@@ -364,6 +366,13 @@ public class ScheduleRequest
     /// Dispatching does not read it.
     /// </summary>
     public long? TimeoutMs { get; set; }
+
+    /// <summary>
+    /// What a searching <see cref="Algorithm"/> minimizes: the weight of the jobs' total tardiness against the plan's
+    /// length, from 0 (length alone) to 1 (tardiness alone); outside that the engine refuses the request. <c>null</c>
+    /// is the length plus a tenth of the tardiness. Dispatching and the exact solver do not read it.
+    /// </summary>
+    public double? TardinessWeight { get; set; }
 
     /// <summary>
     /// Assignments to keep as they are — work already started, a confirmed plan. The rest is placed around them; one
@@ -709,7 +718,47 @@ public class ScheduleResult
 {
     public bool Success { get; set; }
     public Schedule? Schedule { get; set; }
+
+    /// <summary>
+    /// How the genetic search went and what it gained over dispatching; <c>null</c> when the request's algorithm ran
+    /// none.
+    /// </summary>
+    public SearchReport? Search { get; set; }
+
     public string? Error { get; set; }
+}
+
+/// <summary>
+/// A genetic search: how far it went and what it found. Costs are in milliseconds — <c>(1 − w)</c> × the plan's length
+/// + <c>w</c> × the jobs' total tardiness, <c>w</c> the <see cref="TardinessWeight"/>. For
+/// <see cref="SchedulingAlgorithm.Hybrid"/> it is the genetic phase, before the exact solver.
+/// </summary>
+/// <param name="Generations">Generations the search ran.</param>
+/// <param name="StopReason">Why it stopped.</param>
+/// <param name="TardinessWeight">The weight of total tardiness it minimized by, 0 to 1.</param>
+/// <param name="Cost">The cost of the plan it found, never above <paramref name="DispatchingCost"/>.</param>
+/// <param name="DispatchingCost">The cost of the plan the request's dispatching rule gives on its own.</param>
+public sealed record SearchReport(
+    int Generations, SearchStopReason StopReason, double TardinessWeight, double Cost, double DispatchingCost);
+
+/// <summary>Why a search stopped.</summary>
+[JsonConverter(typeof(JsonStringEnumConverter<SearchStopReason>))]
+public enum SearchStopReason
+{
+    /// <summary>It ran to its own end — a request with nothing to search.</summary>
+    [JsonStringEnumMemberName("completed")] Completed,
+    /// <summary>The plan was proved the best.</summary>
+    [JsonStringEnumMemberName("optimal")] Optimal,
+    /// <summary>The plan met a target.</summary>
+    [JsonStringEnumMemberName("target_reached")] TargetReached,
+    /// <summary>It spent its generations.</summary>
+    [JsonStringEnumMemberName("iteration_limit")] IterationLimit,
+    /// <summary>It went its limit of generations without a better plan; more time would not have been used.</summary>
+    [JsonStringEnumMemberName("no_improvement")] NoImprovement,
+    /// <summary>The time ran out (<see cref="ScheduleRequest.TimeoutMs"/>): more time may find a better plan.</summary>
+    [JsonStringEnumMemberName("time_limit")] TimeLimit,
+    /// <summary>It was cancelled.</summary>
+    [JsonStringEnumMemberName("cancelled")] Cancelled,
 }
 
 /// <summary>
@@ -909,6 +958,7 @@ internal class ScheduleRequestDto
     public List<CalendarDto>? Calendars { get; set; }
     public string? Algorithm { get; set; }
     public long? TimeoutMs { get; set; }
+    public double? TardinessWeight { get; set; }
     public List<FixedAssignmentDto>? FixedAssignments { get; set; }
 }
 
@@ -962,6 +1012,7 @@ internal class ScheduleResponseDto
 {
     public bool Success { get; set; }
     public ScheduleDto? Schedule { get; set; }
+    public SearchReport? Search { get; set; }
     public string? Error { get; set; }
 }
 

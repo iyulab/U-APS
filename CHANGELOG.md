@@ -13,6 +13,20 @@ published to a registry — it ships inside those packages.
 
 ## [Unreleased]
 
+### Added
+
+- `tardiness_weight` (SDK: `ScheduleRequest.TardinessWeight`) sets what a searching algorithm minimizes, from the plan's
+  length alone (0) to the jobs' total tardiness alone (1). Without it a search minimizes what it did: the length plus a
+  tenth of the tardiness. A weight outside 0 to 1 is refused.
+- The result says how a genetic search went: `search` (SDK: `ScheduleResult.Search`) has the generations it ran, why it
+  stopped, its cost, and the cost the dispatching rule reaches on its own.
+
+### Changed
+
+- `Hybrid` chooses between its two schedules by the search's cost, tardiness included, where it took the shorter.
+- `GeneticAlgorithm`, `Production` and `Dynamic` on a flexible job shop are never worse than the request's dispatching
+  rule, as they already were on every other request.
+
 ## [1.13.0] - 2026-12-25
 
 ### Added

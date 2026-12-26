@@ -20,6 +20,37 @@ pub struct GaParams {
     pub time_limit_ms: Option<i64>,
 }
 
+/// The weight of total tardiness against makespan a search has when the request
+/// names none: makespan plus a tenth of the total tardiness.
+pub const DEFAULT_TARDINESS_WEIGHT: f64 = 0.1 / 1.1;
+
+/// How a genetic search went, and what it was worth over the dispatching rule.
+///
+/// Costs are in milliseconds, `(1 - w)` x the time from the plan's start to its
+/// last end + `w` x the total tardiness of the jobs, `w` the
+/// [`tardiness_weight`](Self::tardiness_weight).
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+pub struct SearchReport {
+    /// Generations the search ran.
+    pub generations: usize,
+    /// Why it stopped.
+    pub stop_reason: u_metaheur::StopReason,
+    /// The weight of total tardiness against makespan it minimized, 0 to 1.
+    pub tardiness_weight: f64,
+    /// The cost of the schedule it returned — never above
+    /// [`dispatching_cost`](Self::dispatching_cost).
+    pub cost: f64,
+    /// The cost of the schedule the request's dispatching rule gives on its own.
+    pub dispatching_cost: f64,
+}
+
+/// A schedule a search found, and how the search went.
+#[derive(Debug, Clone)]
+pub struct Searched {
+    pub schedule: super::Schedule,
+    pub report: SearchReport,
+}
+
 impl Default for GaParams {
     fn default() -> Self {
         Self {

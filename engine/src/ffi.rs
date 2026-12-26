@@ -14,6 +14,7 @@ use crate::scheduler::pegging::PeggingEngine;
 use crate::scheduler::reschedule::{
     RescheduleResult, RescheduleStrategy, Rescheduler, ScheduleEvent,
 };
+use crate::scheduler::{SearchReport, DEFAULT_TARDINESS_WEIGHT};
 use crate::validation::Validator;
 use crate::GaParams;
 use crate::{Assignment, Job, Resource, Schedule, ScheduleRequest, SimpleScheduler};
@@ -36,6 +37,10 @@ struct FfiScheduleRequest {
     ga_params: Option<GaParams>,
     #[serde(default)]
     timeout_ms: Option<u64>,
+    /// The weight of total tardiness against makespan a genetic search
+    /// minimizes, 0 to 1 — left out, makespan plus a tenth of the tardiness.
+    #[serde(default)]
+    tardiness_weight: Option<f64>,
     #[serde(default)]
     validate_input: Option<bool>,
     // 확장 필드 (Optional)
@@ -98,6 +103,9 @@ struct FfiScheduleResponse {
     kpi: Option<ScheduleKpi>,
     #[serde(skip_serializing_if = "Option::is_none")]
     metrics: Option<PerformanceMetrics>,
+    /// How the genetic search went — absent when the algorithm ran none.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    search: Option<SearchReport>,
     #[serde(skip_serializing_if = "Option::is_none")]
     warnings: Option<Vec<String>>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -154,6 +162,7 @@ unsafe fn schedule_json(request_json: *const c_char, result_ptr: *mut *mut c_cha
                 schedule: None,
                 kpi: None,
                 metrics: None,
+                search: None,
                 warnings: None,
                 error: Some("Invalid UTF-8 in request".to_string()),
             };
@@ -170,6 +179,7 @@ unsafe fn schedule_json(request_json: *const c_char, result_ptr: *mut *mut c_cha
                 schedule: None,
                 kpi: None,
                 metrics: None,
+                search: None,
                 warnings: None,
                 error: Some(format!("JSON parse error: {}", e)),
             };
@@ -188,6 +198,7 @@ unsafe fn schedule_json(request_json: *const c_char, result_ptr: *mut *mut c_cha
                 schedule: None,
                 kpi: None,
                 metrics: None,
+                search: None,
                 warnings: None,
                 error: Some(format!(
                     "fixed_assignments is read by the default (dispatching) path only -- leave `algorithm` out to keep assignments, or leave fixed_assignments out to run {algorithm:?}"
@@ -217,6 +228,9 @@ unsafe fn schedule_json(request_json: *const c_char, result_ptr: *mut *mut c_cha
                 // 통과시키면 None이 되어 GA/Production/CP-SAT이 무제한 실행된다(SDK가
                 // 아직 이 필드를 노출하지 않아 실제 FFI 호출은 거의 항상 생략 경로).
                 timeout_ms: ffi_request.timeout_ms.or(Some(DEFAULT_ENGINE_TIMEOUT_MS)),
+                tardiness_weight: ffi_request
+                    .tardiness_weight
+                    .unwrap_or(DEFAULT_TARDINESS_WEIGHT),
                 ..Default::default()
             };
 
@@ -230,6 +244,7 @@ unsafe fn schedule_json(request_json: *const c_char, result_ptr: *mut *mut c_cha
                         schedule: Some(result.schedule),
                         kpi: Some(result.kpi),
                         metrics: Some(result.metrics),
+                        search: result.search,
                         warnings: if result.warnings.is_empty() {
                             None
                         } else {
@@ -246,6 +261,7 @@ unsafe fn schedule_json(request_json: *const c_char, result_ptr: *mut *mut c_cha
                         schedule: None,
                         kpi: None,
                         metrics: None,
+                        search: None,
                         warnings: None,
                         error: Some(format!("Scheduling error: {}", e)),
                     };
@@ -281,6 +297,7 @@ unsafe fn schedule_json(request_json: *const c_char, result_ptr: *mut *mut c_cha
                         schedule: Some(schedule),
                         kpi: None,
                         metrics: None,
+                        search: None,
                         warnings: None,
                         error: None,
                     };
@@ -293,6 +310,7 @@ unsafe fn schedule_json(request_json: *const c_char, result_ptr: *mut *mut c_cha
                         schedule: None,
                         kpi: None,
                         metrics: None,
+                        search: None,
                         warnings: None,
                         error: Some(format!("Scheduling error: {}", e)),
                     };

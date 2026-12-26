@@ -67,7 +67,9 @@ let schedule = scheduler.schedule(&request)?;
 채울 수 없거나 배치할 수 없는 공정은 `UnfilledRequirement` 위반으로 보고된다.
 
 ### 디스패칭 탐색 (`algorithm: GeneticAlgorithm`)
-난수 키 유전 탐색이 공정 디스패칭 순서를 찾는다. 후보 하나하나가 `SimpleScheduler` 가 만드는 스케줄이라 요청의 제약(분할 · 겹침 · 선행 · 자원 · 달력)을 모두 지키고, 디스패칭보다 나쁘지 않다. 비용은 완료 시각 + 지각 합의 1/10.
+난수 키 유전 탐색이 공정 디스패칭 순서를 찾는다. 후보 하나하나가 `SimpleScheduler` 가 만드는 스케줄이라 요청의 제약(분할 · 겹침 · 선행 · 자원 · 달력)을 모두 지키고, 디스패칭보다 나쁘지 않다. 비용은 `(1 − w) × 계획의 길이 + w × 작업들의 지각 합`이고, 무게 `w`(요청의 `tardiness_weight`, 0–1)를 적지 않으면 계획의 길이 + 지각 합의 1/10 이다. `w = 1` 이면 지각만 줄인다.
+
+알고리즘이 탐색하면 응답의 `search` 가 어떻게 돌았는지 말한다: `generations`(돈 세대) · `stop_reason`(`time_limit` · `no_improvement` · `iteration_limit` · `completed`) · `tardiness_weight` · `cost` · `dispatching_cost`(디스패칭 규칙만으로 얻는 비용 — `cost` 는 이보다 크지 않다). 탐색하지 않는 알고리즘(`Simple` · `CpSat`)은 무게를 읽지 않고 `search` 를 내지 않는다. `Hybrid` 의 `search` 는 유전 탐색 단계의 것이다.
 
 요청이 정확 모형(`CpSat`)이 통째로 적는 부류 — 공정마다 설비 요구 하나(후보 중 선택), 작업 순서 · 선행 · 최조 시작만 있고 작업자 · 달력 · 분할 · 자재 · 외주 · 조 등이 없는 유연 job shop — 이면 엔진의 `GeneticAlgorithm`(과 `Production` · `Dynamic`)은 대신 공정 순서 · 설비 선택을 직접 탐색하는 유전 알고리즘(`SimpleScheduler::sequence_search`, 능동 스케줄 디코딩 + 임계 경로 지역 탐색)을 쓴다. 5 s 예산에서 Brandimarte mk01–10 최선값 대비 1.1 %(디스패칭 순서 탐색 13 %), JSPLIB 20 개(ta01–05 · ta11–13 · ta21–23 · la21 · la24 · la25 · la27 · la29 · la38 · la40 · abz7 · abz8) 3.5 %.
 
@@ -77,7 +79,8 @@ let params = GaParams {
     max_generations: 500,
     ..Default::default()
 };
-let schedule = SimpleScheduler::new().search(&request, &params)?;
+let found = SimpleScheduler::new().search(&request, &params, DEFAULT_TARDINESS_WEIGHT)?;
+// found.schedule · found.report.generations · found.report.stop_reason · found.report.dispatching_cost
 ```
 
 **GaParams**:
@@ -589,6 +592,11 @@ request.FixedAssignments = [new Assignment { OperationId = "O1", ResourceId = "M
 // 또는 탐색 알고리즘을 고른다 — 유지할 배정과 함께 쓰면 거절된다
 request.Algorithm = SchedulingAlgorithm.GeneticAlgorithm;
 request.TimeoutMs = 10_000;
+request.TardinessWeight = 1; // 지각 합만 줄인다 (null: 계획의 길이 + 지각 합의 1/10)
+
+var search = client.Schedule(request).Search!;
+// search.Generations · search.StopReason (TimeLimit 이면 시간을 더 주면 나아질 수 있다)
+// search.Cost ≤ search.DispatchingCost — 디스패칭 규칙만 썼을 때의 비용
 ```
 
 ---

@@ -73,7 +73,15 @@ fn bench_ga_scheduler(c: &mut Criterion) {
         group.bench_with_input(
             BenchmarkId::new("schedule", format!("{}j_{}m", jobs, machines)),
             &request,
-            |b, request| b.iter(|| black_box(SimpleScheduler::new().search(request, &params))),
+            |b, request| {
+                b.iter(|| {
+                    black_box(SimpleScheduler::new().search(
+                        request,
+                        &params,
+                        uaps_engine::scheduler::DEFAULT_TARDINESS_WEIGHT,
+                    ))
+                })
+            },
         );
     }
 

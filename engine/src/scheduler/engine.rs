@@ -6,8 +6,9 @@
 //! - 성능 메트릭
 //! - 에러 핸들링
 
+use super::search_params::{SearchReport, DEFAULT_TARDINESS_WEIGHT};
 use crate::cp::{CpSatConfig, CpSatScheduler, CpSatStatus};
-use crate::error::Result;
+use crate::error::{ErrorCode, Result, UapsError};
 use crate::models::{
     Calendar, CertificationMatrix, CrewManager, Job, MaterialManager, OutsourcingManager, Resource,
     SetupMatrixCollection, SiteTransitions, SkillMatrix, WorkerTimeOverride,
@@ -93,6 +94,9 @@ pub struct EngineConfig {
     pub verbose_logging: bool,
     /// 타임아웃 (밀리초)
     pub timeout_ms: Option<u64>,
+    /// 유전 탐색이 총 지각을 완료 시각에 견주는 무게(0 이면 완료 시각만, 1 이면 총 지각만) —
+    /// 탐색하지 않는 알고리즘(Simple · CpSat)은 읽지 않는다.
+    pub tardiness_weight: f64,
 }
 
 impl Default for EngineConfig {
@@ -117,6 +121,7 @@ impl Default for EngineConfig {
             validate_input: true,
             verbose_logging: false,
             timeout_ms: Some(DEFAULT_ENGINE_TIMEOUT_MS), // 1분 기본 타임아웃
+            tardiness_weight: DEFAULT_TARDINESS_WEIGHT,
         }
     }
 }
@@ -173,6 +178,9 @@ pub struct EngineResult {
     pub kpi: ScheduleKpi,
     /// 성능 메트릭
     pub metrics: PerformanceMetrics,
+    /// 유전 탐색이 어떻게 돌았고 디스패칭보다 얼마나 나은가 — 탐색하지 않았으면 없다.
+    /// `Hybrid` 에서는 유전 탐색 단계의 것이다.
+    pub search: Option<SearchReport>,
     /// 검증 경고
     pub warnings: Vec<String>,
     /// 로그
@@ -184,6 +192,8 @@ pub struct SchedulingEngine {
     config: EngineConfig,
     logs: Vec<LogEntry>,
     start_time: Option<Instant>,
+    /// 이번 실행의 유전 탐색.
+    search: Option<SearchReport>,
 }
 
 impl SchedulingEngine {
@@ -193,6 +203,7 @@ impl SchedulingEngine {
             config,
             logs: Vec::new(),
             start_time: None,
+            search: None,
         }
     }
 
@@ -300,6 +311,17 @@ impl SchedulingEngine {
         let total_start = Instant::now();
         self.start_time = Some(total_start);
         self.logs.clear();
+        self.search = None;
+
+        if !(0.0..=1.0).contains(&self.config.tardiness_weight) {
+            return Err(UapsError::new(
+                ErrorCode::InvalidInput,
+                format!(
+                    "tardiness_weight must be between 0 and 1, got {}",
+                    self.config.tardiness_weight
+                ),
+            ));
+        }
 
         self.log(LogLevel::Info, "Scheduling started", None);
         self.log(
@@ -376,6 +398,7 @@ impl SchedulingEngine {
             schedule,
             kpi,
             metrics,
+            search: self.search.take(),
             warnings: validation_result.warnings,
             logs: self.logs.clone(),
         })
@@ -502,15 +525,19 @@ impl SchedulingEngine {
         // operation-sequence search finds far shorter schedules there than a
         // search over dispatching orders (Brandimarte mk01–mk10: 0.5 % from
         // the best known against 13 %) and keeps everything it states.
-        if cp_unstated(jobs, resources, &self.config).is_empty() {
+        let weight = self.config.tardiness_weight;
+        let found = if cp_unstated(jobs, resources, &self.config).is_empty() {
             self.log(
                 LogLevel::Debug,
                 "GA: operation-sequence search (flexible job shop)",
                 None,
             );
-            return Ok(SimpleScheduler::new().sequence_search(&request, &params)?);
-        }
-        Ok(SimpleScheduler::new().search(&request, &params)?)
+            SimpleScheduler::new().sequence_search(&request, &params, weight)?
+        } else {
+            SimpleScheduler::new().search(&request, &params, weight)?
+        };
+        self.search = Some(found.report);
+        Ok(found.schedule)
     }
 
     fn run_scheduling(
@@ -600,6 +627,7 @@ impl SchedulingEngine {
                 // 알고리즘의 "Using X scheduler"/미지원 필드 경고 등)는 병합하지 않으면
                 // 스코프를 벗어나며 사라진다 — 호출자에게 아무 로그도 안 보이는 결과가 됨.
                 self.logs.extend(engine.logs);
+                self.search = engine.search;
                 result
             }
 
@@ -654,11 +682,20 @@ impl SchedulingEngine {
                     None,
                 );
 
-                // The one that keeps more of the request, then the shorter.
+                // The one that keeps more of the request, then the one the
+                // search's cost prefers.
                 // CP-SAT may find nothing in its time: its schedule then
                 // leaves operations out, and that is no reason to take it.
-                let score =
-                    |s: &Schedule| (super::placement::breaks(&request, s).len(), s.makespan_ms);
+                let weight = self.config.tardiness_weight;
+                let kpis = KpiCalculator::new(1);
+                let score = |s: &Schedule| {
+                    let late = kpis.calculate(s, jobs).total_tardiness_ms;
+                    (
+                        super::placement::breaks(&request, s).len(),
+                        (1.0 - weight) * (s.makespan_ms - start_time_ms) as f64
+                            + weight * late as f64,
+                    )
+                };
                 if score(&ga_schedule) <= score(&cpsat_result.schedule) {
                     Ok(ga_schedule)
                 } else {
@@ -1474,5 +1511,101 @@ mod tests {
             "Auto delegates to an inner engine — its warnings must surface in the outer result: {:?}",
             result.logs
         );
+    }
+
+    /// 한 설비에 긴 작업과 급한 작업 — 먼저 적힌 긴 작업을 앞에 두면 급한 것이 늦는다.
+    fn a_long_and_an_urgent_job(start: i64) -> Vec<Job> {
+        let job = |id: &str, ms: i64, due: i64| {
+            Job::new(id)
+                .with_due_date(crate::Timestamp::from_millis(start + due))
+                .with_operation(
+                    Operation::new(format!("{id}-1"), id, 1)
+                        .with_time(0, ms, 0)
+                        .with_equipment(vec!["M1".into()]),
+                )
+        };
+        vec![job("LONG", 6_000, 20_000), job("URGENT", 1_000, 1_000)]
+    }
+
+    /// 탐색은 요청의 무게로 재고, 어떻게 돌았는지 말한다 — 순서 탐색(달력이 있어 정확 모형 밖)과
+    /// 공정 순서 탐색(유연 job shop) 둘 다. 비용은 계획의 시작부터 센다.
+    #[test]
+    fn a_search_minimizes_the_requests_weight_and_reports_itself() {
+        let start = 1_798_416_000_000;
+        let always = Calendar::new("CAL", "always").with_shift(crate::models::Shift::new(
+            "D",
+            crate::models::Time::new(0, 0),
+            crate::models::Time::new(24, 0),
+            {
+                use crate::models::DayOfWeek::*;
+                vec![
+                    Monday, Tuesday, Wednesday, Thursday, Friday, Saturday, Sunday,
+                ]
+            },
+        ));
+        for calendars in [vec![], vec![always]] {
+            let mut machine = Resource::equipment("M1");
+            machine.calendar_id = calendars.first().map(|c| c.id.clone());
+            let run = |tardiness_weight: f64| {
+                SchedulingEngine::new(EngineConfig {
+                    algorithm: SchedulingAlgorithm::GeneticAlgorithm,
+                    ga_params: Some(GaParams {
+                        population_size: 10,
+                        max_generations: 5,
+                        ..GaParams::default()
+                    }),
+                    calendars: calendars.clone(),
+                    tardiness_weight,
+                    ..EngineConfig::default()
+                })
+                .schedule(
+                    &a_long_and_an_urgent_job(start),
+                    std::slice::from_ref(&machine),
+                    start,
+                )
+            };
+            let late = run(1.0).expect("schedules");
+            let report = late.search.expect("it searched");
+            assert_eq!(report.tardiness_weight, 1.0);
+            assert_eq!(report.cost, 0.0);
+            assert_eq!(late.kpi.total_tardiness_ms, 0);
+            assert!(report.dispatching_cost >= report.cost);
+            assert!(report.generations > 0);
+
+            let long = run(0.0).expect("schedules").search.expect("it searched");
+            assert_eq!(long.cost, 7_000.0);
+            assert_eq!(long.dispatching_cost, 7_000.0);
+
+            for outside in [-0.1, 1.1, f64::NAN] {
+                let refused = run(outside).expect_err("outside 0 to 1");
+                assert!(refused.to_string().contains("tardiness_weight"));
+            }
+        }
+        let plain = SchedulingEngine::simple()
+            .schedule(
+                &a_long_and_an_urgent_job(0),
+                &[Resource::equipment("M1")],
+                0,
+            )
+            .expect("schedules");
+        assert!(plain.search.is_none());
+    }
+
+    /// 이어 달리는 알고리즘(Hybrid)도 자기 탐색을 말한다.
+    #[test]
+    fn hybrid_carries_the_search_it_ran() {
+        let (jobs, resources) = create_test_scenario();
+        let quick = GaParams {
+            max_generations: 5,
+            ..GaParams::default()
+        };
+        let mut hybrid = SchedulingEngine::hybrid();
+        hybrid.config.ga_params = Some(quick.clone());
+        let result = hybrid.schedule(&jobs, &resources, 0).expect("schedules");
+        assert!(result.search.is_some());
+        // 다음 실행은 앞 실행의 탐색을 들고 있지 않다.
+        hybrid.config.algorithm = SchedulingAlgorithm::Simple;
+        let next = hybrid.schedule(&jobs, &resources, 0).expect("schedules");
+        assert!(next.search.is_none());
     }
 }

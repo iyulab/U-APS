@@ -239,13 +239,16 @@ impl SimpleScheduler {
     /// none, since each schedule it considers is a whole dispatching run):
     /// every schedule it considers is one this scheduler builds, so it keeps
     /// the whole request, and it is never worse than
-    /// [`schedule`](Self::schedule). The cost is makespan plus a tenth of the
-    /// total tardiness.
+    /// [`schedule`](Self::schedule). The cost weighs total tardiness by
+    /// `tardiness_weight` (0 to 1) against makespan —
+    /// [`DEFAULT_TARDINESS_WEIGHT`](super::DEFAULT_TARDINESS_WEIGHT) is makespan
+    /// plus a tenth of the total tardiness.
     pub fn search(
         &self,
         request: &ScheduleRequest,
         params: &crate::GaParams,
-    ) -> Result<Schedule, ScheduleError> {
+        tardiness_weight: f64,
+    ) -> Result<super::Searched, ScheduleError> {
         let mut config = u_metaheur::brkga::BrkgaConfig::new(1)
             .with_population_size(params.population_size)
             .with_max_generations(params.max_generations)
@@ -253,8 +256,7 @@ impl SimpleScheduler {
             .with_stagnation_limit(params.convergence_generations);
         let limit = params.time_limit_ms.unwrap_or(DEFAULT_SEARCH_TIME_LIMIT_MS);
         config = config.with_time_limit_ms(u64::try_from(limit).unwrap_or(0));
-        // makespan + 0.1 × tardiness, as a weight in [0, 1].
-        super::placement::search(request, config, 0.1 / 1.1)
+        super::placement::search(request, config, tardiness_weight)
     }
 
     /// As [`search`](Self::search), for a request the exact model states
@@ -267,7 +269,8 @@ impl SimpleScheduler {
         &self,
         request: &ScheduleRequest,
         params: &crate::GaParams,
-    ) -> Result<Schedule, ScheduleError> {
+        tardiness_weight: f64,
+    ) -> Result<super::Searched, ScheduleError> {
         let limit = params.time_limit_ms.unwrap_or(DEFAULT_SEARCH_TIME_LIMIT_MS);
         let config = u_metaheur::ga::GaConfig::default()
             .with_population_size(params.population_size)
@@ -275,7 +278,7 @@ impl SimpleScheduler {
             .with_elite_ratio(params.elite_ratio)
             .with_stagnation_limit(params.convergence_generations)
             .with_time_limit_ms(u64::try_from(limit).unwrap_or(0));
-        super::placement::sequence_search(request, config, 0.1 / 1.1)
+        super::placement::sequence_search(request, config, tardiness_weight)
     }
 
     /// 납기 위반 체크

@@ -469,8 +469,9 @@ mod level6_ga_scheduler {
 
         let request = ScheduleRequest::new(jobs, resources);
         let schedule = SimpleScheduler::new()
-            .search(&request, &params)
-            .expect("searches");
+            .search(&request, &params, DEFAULT_TARDINESS_WEIGHT)
+            .expect("searches")
+            .schedule;
 
         // GA가 유효한 스케줄 생성
         assert_eq!(schedule.assignments.len(), 2);
@@ -513,7 +514,10 @@ mod level6_ga_scheduler {
             max_generations: 100,
             ..Default::default()
         };
-        let ga_schedule = simple.search(&request, &ga_params).expect("searches");
+        let ga_schedule = simple
+            .search(&request, &ga_params, DEFAULT_TARDINESS_WEIGHT)
+            .expect("searches")
+            .schedule;
 
         // 탐색은 디스패칭보다 나쁘지 않다
         assert!(ga_schedule.makespan_ms <= simple_schedule.makespan_ms);
@@ -555,8 +559,9 @@ mod level6_ga_scheduler {
         };
         let request = ScheduleRequest::new(jobs, resources).with_setup_matrices(setup_matrices);
         let schedule = SimpleScheduler::new()
-            .search(&request, &params)
-            .expect("searches");
+            .search(&request, &params, DEFAULT_TARDINESS_WEIGHT)
+            .expect("searches")
+            .schedule;
 
         assert_eq!(schedule.assignments.len(), 3);
         // 탐색이 준비 시간을 줄이는 순서를 찾는다
@@ -751,7 +756,10 @@ mod level8_scalability {
             max_generations: 30,
             ..Default::default()
         };
-        let ga_schedule = simple.search(&request, &ga_params).expect("searches");
+        let ga_schedule = simple
+            .search(&request, &ga_params, DEFAULT_TARDINESS_WEIGHT)
+            .expect("searches")
+            .schedule;
 
         assert_eq!(ga_schedule.assignments.len(), 50);
     }
