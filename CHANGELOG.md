@@ -13,6 +13,8 @@ published to a registry — it ships inside those packages.
 
 ## [Unreleased]
 
+## [1.14.0] - 2026-12-26
+
 ### Added
 
 - `tardiness_weight` (SDK: `ScheduleRequest.TardinessWeight`) sets what a searching algorithm minimizes, from the plan's
@@ -27,7 +29,8 @@ published to a registry — it ships inside those packages.
   operations on 46 machines whose 329 working days are calendar exceptions takes about 0.5 s where it took 2 s. The
   schedule is the same. Requires u-schedule 0.40.
 - `GeneticAlgorithm`, `Production` and `Dynamic` start from the schedule of the request's dispatching rule and look
-  around it. On large requests with calendars and due dates they used to return the rule's own schedule. The same request
+  around it. On large requests with calendars and due dates they used to return the rule's own schedule. How much is gained
+  depends on the request, and some still get the rule's schedule: `search` tells the two costs apart. The same request
   can give another schedule than before.
 - `Hybrid` chooses between its two schedules by the search's cost, tardiness included, where it took the shorter.
 - `GeneticAlgorithm`, `Production` and `Dynamic` on a flexible job shop are never worse than the request's dispatching
