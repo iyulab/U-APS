@@ -13,9 +13,9 @@
 
 use std::time::Instant;
 
-use uaps_engine::{
-    CpSatConfig, GaParams, Job, Operation, ProductionConfig, Resource, SchedulingEngine,
-};
+use rand::rngs::SmallRng;
+use rand::{RngExt, SeedableRng};
+use uaps_engine::*;
 
 /// `job_count` jobs of `ops_per_job` operations over `resource_count`
 /// machines; each operation may run on about half of the machines, and the
@@ -171,4 +171,105 @@ fn cp_and_auto_within_budget() {
         (20, 2, 5),
     );
     within(90_000, SchedulingEngine::auto(), (100, 3, 10));
+}
+
+/// `jobs` jobs of 5 to 8 steps with due dates on 8 machines, day and evening
+/// shifts on weekdays.
+fn shifts(seed: u64, jobs: usize) -> ScheduleRequest {
+    const HOUR: i64 = 3_600_000;
+    /// 2024-01-22 (Monday) 00:00 UTC.
+    const MONDAY: i64 = 1_705_881_600_000;
+    let mut rng = SmallRng::seed_from_u64(seed);
+    let made = (0..jobs)
+        .map(|j| {
+            let id = format!("J{j}");
+            let steps = rng.random_range(5..=8);
+            let slack = rng.random_range(4..=12) * steps + jobs as i64 * rng.random_range(0..=3);
+            (0..steps).fold(
+                Job::new(&id).with_due_date(Timestamp::from_millis(MONDAY + slack * HOUR)),
+                |job, k| {
+                    let machines = (0..rng.random_range(1..=2))
+                        .map(|_| format!("M{}", rng.random_range(0..8)))
+                        .collect();
+                    job.with_operation(
+                        Operation::new(format!("{id}-{k}"), &id, k as i32 + 1)
+                            .with_time(0, rng.random_range(20..240) * 60_000, 0)
+                            .with_equipment(machines),
+                    )
+                },
+            )
+        })
+        .collect();
+    let calendar = |id: &str, hours: &[(u32, u32)]| {
+        let weekdays = || {
+            use DayOfWeek::*;
+            vec![Monday, Tuesday, Wednesday, Thursday, Friday]
+        };
+        hours.iter().fold(Calendar::new(id, id), |c, &(from, to)| {
+            let (from, to) = (Time::new(from as _, 0), Time::new(to as _, 0));
+            c.with_shift(Shift::new("shift", from, to, weekdays()))
+        })
+    };
+    let resources = (0..8)
+        .map(|m| {
+            let hours = if m % 3 == 0 { "LONG" } else { "DAY" };
+            Resource::equipment(format!("M{m}")).with_calendar(hours)
+        })
+        .collect();
+    let mut request = ScheduleRequest::new(made, resources)
+        .with_calendar(calendar("DAY", &[(8, 17)]))
+        .with_calendar(calendar("LONG", &[(8, 17), (17, 23)]))
+        .with_dispatching_rule(DispatchingRuleName::Edd);
+    request.start_time_ms = MONDAY;
+    request
+}
+
+/// What the generations without a better schedule before a search stops are
+/// worth, the default time limit cut to 10 s.
+#[test]
+#[ignore = "measurement: run alone with --release --ignored --nocapture"]
+fn when_to_stop() {
+    const LIMITS: [usize; 4] = [30, 60, 100, 0];
+    let next = std::sync::atomic::AtomicUsize::new(0);
+    let rows = std::sync::Mutex::new(Vec::new());
+    std::thread::scope(|threads| {
+        for _ in 0..4 {
+            threads.spawn(|| loop {
+                let k = next.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                if k >= 12 {
+                    break;
+                }
+                let jobs = [10, 20, 40][k % 3];
+                let request = shifts(200 + k as u64, jobs);
+                let of = |convergence_generations: usize| {
+                    let params = GaParams {
+                        convergence_generations,
+                        ..ga(100, 500, Some(10_000))
+                    };
+                    let (mut cost, mut generations, start) = (0.0, 0, Instant::now());
+                    for _ in 0..3 {
+                        let found = SimpleScheduler::new()
+                            .search(&request, &params, DEFAULT_TARDINESS_WEIGHT)
+                            .expect("a valid request");
+                        cost += found.report.cost / 3.0;
+                        generations += found.report.generations / 3;
+                    }
+                    (cost, generations, start.elapsed().as_secs_f64() / 3.0)
+                };
+                let found = LIMITS.map(of);
+                println!("#{k} jobs={jobs} {found:?}");
+                rows.lock().expect("no panic").push(found);
+            });
+        }
+    });
+    let rows = rows.into_inner().expect("no panic");
+    for (n, limit) in LIMITS.iter().enumerate() {
+        let ratios: Vec<f64> = rows.iter().map(|r| r[n].0 / r[0].0).collect();
+        println!(
+            "limit {limit}: mean ratio {:.4}, worse by over 1 %: {}, {:.1} s",
+            ratios.iter().sum::<f64>() / ratios.len() as f64,
+            ratios.iter().filter(|&&r| r > 1.01).count(),
+            rows.iter().map(|r| r[n].2).sum::<f64>() / rows.len() as f64
+        );
+    }
 }

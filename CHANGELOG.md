@@ -27,11 +27,19 @@ published to a registry — it ships inside those packages.
 ### Fixed
 
 - A job whose split operation ends late in a later part is reported late. Only the end of the first part was read.
+- The operation after a fixed assignment on equipment with a set-up matrix changes over from the fixed one's product. The
+  fixed one was not read, so its set-up came out short -- after an outage or a delay, when what has started is kept, too.
+- A request whose equipment has a linked resource (`linked_resource_id`) is scheduled about as fast as one without. Every
+  operation was placed in full at each decision, which took minutes when thousands of operations also took workers.
+  Schedules are the same.
 
 ### Changed
 
 - The dispatch search also moves tasks around their slack, so a late plan is improved further in the same time. The same
-  seed gives another schedule than before. Requires u-schedule 0.41.
+  seed gives another schedule than before.
+- A dispatch search that has found nothing better for 20 generations starts over from its best schedule and new random
+  ones, instead of closing in on one plan.
+- Requires u-schedule 0.42.
 
 ## [1.14.0] - 2026-12-26
 
