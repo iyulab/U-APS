@@ -95,6 +95,14 @@ pub struct Schedule {
     /// Task 목록 (Operation을 Calendar 기반으로 분할한 작업 단위)
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub tasks: Vec<Task>,
+    /// The operations in the order dispatching took them, the kept ones
+    /// first — empty when it did not place the schedule (the exact solver, the
+    /// operation-sequence search). An operation that holds no resource is
+    /// not decided on and is not listed. Handed to
+    /// [`ScheduleRequest::decision_order`](crate::ScheduleRequest::decision_order)
+    /// it carries the plan on when its times no longer hold.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub decision_order: Vec<String>,
 }
 
 impl Schedule {
@@ -104,6 +112,7 @@ impl Schedule {
             makespan_ms: 0,
             violations: Vec::new(),
             tasks: Vec::new(),
+            decision_order: Vec::new(),
         }
     }
 

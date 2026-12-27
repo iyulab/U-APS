@@ -159,6 +159,7 @@ public class SchedulerClient : IDisposable
             TardinessWeight = request.TardinessWeight,
             Parallel = request.Parallel ? true : null,
             FixedAssignments = request.FixedAssignments.Count > 0 ? FixedRows(request) : null,
+            DecisionOrder = request.DecisionOrder.Count > 0 ? request.DecisionOrder : null,
         };
 
         return JsonSerializer.Serialize(requestDto, SchedulerJsonContext.Default.ScheduleRequestDto);
@@ -224,6 +225,7 @@ public class SchedulerClient : IDisposable
                 Description = v.Message
             }).ToList(),
             Tasks = dto.Tasks.Select(MapTask).ToList(),
+            DecisionOrder = dto.DecisionOrder,
             MakespanMs = dto.MakespanMs,
             StartTimeMs = startTimeMs
         };
@@ -389,6 +391,15 @@ public class ScheduleRequest
     /// <see cref="Algorithm"/> set, the engine refuses the request.
     /// </summary>
     public List<Assignment> FixedAssignments { get; set; } = [];
+
+    /// <summary>
+    /// Operations in the order to decide them, in place of a dispatching rule — a plan's own
+    /// <see cref="Schedule.DecisionOrder"/>, to carry it on around <see cref="FixedAssignments"/> when times slip. Of
+    /// those that can start first, the one named first goes; one it does not name comes after those it does, and a name
+    /// the request does not have is passed over. Empty: the rule decides. Read by dispatching only: with an
+    /// <see cref="Algorithm"/> or a <see cref="DispatchingConfig"/> set, the engine refuses the request.
+    /// </summary>
+    public List<string> DecisionOrder { get; set; } = [];
 }
 
 /// <summary>What schedules a request — the engine's algorithms.</summary>
@@ -779,6 +790,13 @@ public class Schedule
     public List<ScheduleTask> Tasks { get; set; } = [];
 
     /// <summary>
+    /// The operations in the order dispatching decided them, the kept ones first — also for a plan a dispatching search
+    /// found. Empty when another algorithm placed the plan. An operation that holds no resource is not listed.
+    /// Handed to <see cref="ScheduleRequest.DecisionOrder"/>, it carries the plan on.
+    /// </summary>
+    public List<string> DecisionOrder { get; set; } = [];
+
+    /// <summary>
     /// The instant the last work ends, on the clock of the request's <see cref="ScheduleRequest.StartTimeMs"/> —
     /// for a plan that starts on a date, an epoch time. How long the plan takes is <see cref="DurationMs"/>.
     /// </summary>
@@ -969,6 +987,7 @@ internal class ScheduleRequestDto
     public double? TardinessWeight { get; set; }
     public bool? Parallel { get; set; }
     public List<FixedAssignmentDto>? FixedAssignments { get; set; }
+    public List<string>? DecisionOrder { get; set; }
 }
 
 internal class FixedAssignmentDto
@@ -1043,6 +1062,7 @@ internal class ScheduleDto
     public long MakespanMs { get; set; }
     public List<ViolationDto> Violations { get; set; } = [];
     public List<TaskDto> Tasks { get; set; } = [];
+    public List<string> DecisionOrder { get; set; } = [];
 }
 
 internal class ViolationDto

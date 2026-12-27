@@ -9,7 +9,7 @@
 //! work (an operation without resources on `NONE`, in its own hours) — and
 //! the material and due-date violations.
 
-use std::collections::{BTreeSet, HashMap};
+use std::collections::{BTreeSet, HashMap, HashSet};
 
 use u_metaheur::brkga::BrkgaConfig;
 use u_schedule::models::joint_working_spans;
@@ -26,8 +26,31 @@ use crate::{ResourceKind, ScheduleRequest};
 /// Schedules `request` on u-schedule, or says why it cannot.
 pub(super) fn schedule(request: &ScheduleRequest) -> Result<Schedule, ScheduleError> {
     place(request, |scheduler, problem, start| {
-        Ok(scheduler.schedule(problem, start))
+        Ok(Placed::decided(scheduler.schedule(problem, start)))
     })
+}
+
+/// A placement on u-schedule, and whether its dispatcher decided it: only then
+/// is the order of its assignments the order of decisions.
+struct Placed {
+    schedule: u_schedule::models::Schedule,
+    decided: bool,
+}
+
+impl Placed {
+    fn decided(schedule: u_schedule::models::Schedule) -> Self {
+        Self {
+            schedule,
+            decided: true,
+        }
+    }
+
+    fn other(schedule: u_schedule::models::Schedule) -> Self {
+        Self {
+            schedule,
+            decided: false,
+        }
+    }
 }
 
 /// Schedules `request` with the best dispatching order a random-key search
@@ -53,7 +76,7 @@ pub(super) fn search(
             cost: found.cost - until_start,
             dispatching_cost: found.dispatching_cost - until_start,
         });
-        Ok(found.schedule)
+        Ok(Placed::decided(found.schedule))
     })?;
     Ok(Searched {
         schedule,
@@ -125,10 +148,10 @@ pub(super) fn sequence_search(
         let found = GaRunner::run(&ga, &config).map_err(ScheduleError::Settings)?;
         let searched = ga.decode(&found.best);
         let searched_cost = cost(&searched, problem, start, tardiness_weight);
-        let (schedule, cost) = if searched_cost <= dispatching_cost {
-            (searched, searched_cost)
+        let (placed, cost) = if searched_cost <= dispatching_cost {
+            (Placed::other(searched), searched_cost)
         } else {
-            (own, dispatching_cost)
+            (Placed::decided(own), dispatching_cost)
         };
         report = Some(SearchReport {
             generations: found.generations,
@@ -137,7 +160,7 @@ pub(super) fn sequence_search(
             cost,
             dispatching_cost,
         });
-        Ok(schedule)
+        Ok(placed)
     })?;
     Ok(Searched {
         schedule,
@@ -248,7 +271,7 @@ pub(crate) fn exact(
         };
         let (placed, found) = builder.solve(&solver, &config, released + 2 * work);
         solution = found;
-        Ok(placed)
+        Ok(Placed::other(placed))
     })?;
     Ok((schedule, solution))
 }
@@ -339,12 +362,13 @@ pub(crate) fn report_breaks(request: &ScheduleRequest, schedule: &mut Schedule) 
 /// request's scheduler, and reads the placement back.
 fn place(
     request: &ScheduleRequest,
-    run: impl FnOnce(
-        USScheduler,
-        &u_schedule::Problem,
-        i64,
-    ) -> Result<u_schedule::models::Schedule, ScheduleError>,
+    run: impl FnOnce(USScheduler, &u_schedule::Problem, i64) -> Result<Placed, ScheduleError>,
 ) -> Result<Schedule, ScheduleError> {
+    if request.decision_order.is_some() && request.dispatching_config.is_some() {
+        return Err(ScheduleError::Conflict(
+            "decision_order and dispatching_config both say which operation goes first -- leave one of them out",
+        ));
+    }
     let adapted = to_problem(request);
     let problem = adapted.problem.map_err(ScheduleError::Refused)?;
     let mut scheduler = USScheduler::new()
@@ -356,7 +380,14 @@ fn place(
     if let Some(policy) = adapted.rule_policy {
         scheduler = scheduler.with_rule_policy(policy);
     }
-    let placed = run(scheduler, &problem, adapted.start_time_ms)?;
+    if let Some(order) = &request.decision_order {
+        scheduler = scheduler.with_decision_order(order.iter().cloned());
+    }
+    let Placed {
+        schedule: placed,
+        decided,
+    } = run(scheduler, &problem, adapted.start_time_ms)?;
+    let placed_index = placed.index();
     // An operation u-schedule could not place at all — no time in which its
     // resources (and its own hours) work together — is reported, and its job
     // goes on without it. A late job is reported below, as this engine words
@@ -367,8 +398,8 @@ fn place(
         .flat_map(|t| &t.activities)
         .map(|a| a.id.as_str())
         .filter(|id| {
-            placed.assignment_for_activity(id).is_none()
-                && placed.time_only_for_activity(id).is_none()
+            placed_index.assignments_for_activity_all(id).is_empty()
+                && placed_index.time_only_for_activity(id).is_none()
         })
         .collect();
     let broken: Vec<u_schedule::models::Violation> = placed
@@ -414,6 +445,10 @@ fn place(
         .collect();
 
     let mut schedule = Schedule::new();
+    if decided {
+        let order = placed.decision_order();
+        schedule.decision_order = order.into_iter().map(String::from).collect();
+    }
 
     // Placements in the order u-schedule made them, one operation at a time
     // — by start, since it decides at the earliest start each time. An
@@ -427,8 +462,9 @@ fn place(
         .map(|(i, j)| (j.id.as_str(), i))
         .collect();
     let mut order: Vec<(&str, (i64, usize))> = Vec::new();
+    let mut listed: HashSet<&str> = HashSet::new();
     for a in &placed.assignments {
-        if !order.iter().any(|(id, _)| *id == a.activity_id) {
+        if listed.insert(&a.activity_id) {
             order.push((&a.activity_id, (a.start_ms, job_index[a.task_id.as_str()])));
         }
     }
@@ -494,7 +530,7 @@ fn place(
                 )),
             }
         }
-        if let Some(span) = placed.time_only_for_activity(op_id) {
+        if let Some(span) = placed_index.time_only_for_activity(op_id) {
             reached.insert(job.id.as_str(), span.end_ms);
             // Away at its provider: no tasks of this plant's own.
             if let Some((provider, _)) = outsourced(request, op) {
@@ -533,7 +569,7 @@ fn place(
             Option<u_schedule::models::Part>,
             Vec<&u_schedule::models::Assignment>,
         )> = Vec::new();
-        for a in placed.assignments.iter().filter(|a| a.activity_id == op_id) {
+        for &a in placed_index.assignments_for_activity_all(op_id) {
             match parts.iter_mut().find(|(p, _)| *p == a.part) {
                 Some((_, group)) => group.push(a),
                 None => parts.push((a.part, vec![a])),

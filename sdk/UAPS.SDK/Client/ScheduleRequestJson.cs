@@ -125,6 +125,7 @@ internal sealed class ScheduleRequestDocument
     public OutsourcingManagerDocument? OutsourcingManager { get; set; }
     public DispatchingConfig? DispatchingConfig { get; set; }
     public List<Assignment>? FixedAssignments { get; set; }
+    public List<string>? DecisionOrder { get; set; }
     public OptionsDocument? Options { get; set; }
 
     public static ScheduleRequestDocument From(ScheduleRequest r) => new()
@@ -141,6 +142,7 @@ internal sealed class ScheduleRequestDocument
         OutsourcingManager = r.OutsourcingManager is { } vendors ? new() { Providers = [.. vendors.Providers] } : null,
         DispatchingConfig = r.DispatchingConfig,
         FixedAssignments = Items(r.FixedAssignments),
+        DecisionOrder = Items(r.DecisionOrder),
         Options = new() { StartTimeMs = r.StartTimeMs, Algorithm = r.Algorithm, TimeoutMs = r.TimeoutMs, TardinessWeight = r.TardinessWeight, Parallel = r.Parallel ? true : null },
     };
 
@@ -158,6 +160,7 @@ internal sealed class ScheduleRequestDocument
         OutsourcingManager = OutsourcingManager?.Providers.Aggregate(new OutsourcingManager(), (m, p) => m.WithProvider(p)),
         DispatchingConfig = DispatchingConfig,
         FixedAssignments = FixedAssignments ?? [],
+        DecisionOrder = DecisionOrder ?? [],
         StartTimeMs = Options?.StartTimeMs ?? 0,
         Algorithm = Options?.Algorithm,
         TimeoutMs = Options?.TimeoutMs,

@@ -733,6 +733,7 @@ impl SchedulingEngine {
             outsourcing_manager: self.config.outsourcing_manager.clone(),
             site_transitions: Some(self.config.site_transitions.clone()),
             fixed_assignments: Vec::new(),
+            decision_order: None,
         }
     }
 

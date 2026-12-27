@@ -273,4 +273,59 @@ public class ScheduleResultTests
         Start("A-1").Should().Be(50000);
         Start("B-1").Should().Be(70000);
     }
+
+    /// <summary>Two orders compete for M1; EDD takes the later-listed one first, the order of the request the other.</summary>
+    private static ScheduleRequest TwoOrders() => new()
+    {
+        Jobs =
+        [
+            Job.Create("LATE").WithDueDate(DateTimeOffset.FromUnixTimeMilliseconds(900_000).UtcDateTime)
+                .WithOperation(Operation.Create("LATE-1", "LATE", 1).WithTime(0, 30_000, 0).WithEquipment("M1")),
+            Job.Create("SOON").WithDueDate(DateTimeOffset.FromUnixTimeMilliseconds(90_000).UtcDateTime)
+                .WithOperation(Operation.Create("SOON-1", "SOON", 1).WithTime(0, 30_000, 0).WithEquipment("M1"))
+                .WithOperation(Operation.Create("SOON-2", "SOON", 2).WithTime(0, 30_000, 0).WithEquipment("M1")),
+        ],
+        Resources = [Resource.Equipment("M1")],
+        StartTimeMs = 0,
+        DispatchingConfig = new DispatchingConfig { PrimaryRule = "EDD" },
+    };
+
+    [Fact]
+    public void Schedule_DecisionOrder_CarriesThePlanOnWhenTimesSlip()
+    {
+        using var client = new SchedulerClient();
+        var request = TwoOrders();
+        var plan = client.Schedule(request).Schedule!;
+        plan.DecisionOrder.Should().Equal("SOON-1", "SOON-2", "LATE-1");
+
+        // The first step took twice as long: what started is kept, the rest follows the plan's order.
+        request.DispatchingConfig = null;
+        request.DecisionOrder = plan.DecisionOrder;
+        request.FixedAssignments = [new Assignment { OperationId = "SOON-1", ResourceId = "M1", StartMs = 0, EndMs = 60_000 }];
+        var carried = client.Schedule(request);
+
+        carried.Success.Should().BeTrue(carried.Error ?? "");
+        long StartOf(string id) => carried.Schedule!.Assignments.Single(a => a.OperationId == id).StartMs;
+        StartOf("SOON-1").Should().Be(0);
+        StartOf("SOON-2").Should().Be(60_000);
+        StartOf("LATE-1").Should().Be(90_000);
+    }
+
+    [Fact]
+    public void Schedule_DecisionOrder_IsRefusedWithARuleOrAnAlgorithm()
+    {
+        using var client = new SchedulerClient();
+        var request = TwoOrders();
+        request.DecisionOrder = ["LATE-1"];
+
+        var withARule = client.Schedule(request);
+        withARule.Success.Should().BeFalse();
+        withARule.Error.Should().Contain("decision_order");
+
+        request.DispatchingConfig = null;
+        request.Algorithm = SchedulingAlgorithm.GeneticAlgorithm;
+        var withAnAlgorithm = client.Schedule(request);
+        withAnAlgorithm.Success.Should().BeFalse();
+        withAnAlgorithm.Error.Should().Contain("decision_order");
+    }
 }

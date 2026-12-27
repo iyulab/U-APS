@@ -10,6 +10,8 @@
 //!
 //! Reference: Kolisch (1996), parallel schedule generation scheme.
 
+use std::collections::HashMap;
+
 use super::pegging::PeggingEngine;
 use super::{Assignment, Schedule, Violation};
 use crate::{
@@ -51,6 +53,14 @@ pub struct ScheduleRequest {
     /// then, …) is reported as a violation, never moved. A rescheduling
     /// strategy pins what it keeps. Read by the dispatching path only.
     pub fixed_assignments: Vec<Assignment>,
+    /// Operations in the order to decide them, in place of a dispatching rule
+    /// — a plan's own [`Schedule::decision_order`], to carry it on around
+    /// [`fixed_assignments`](Self::fixed_assignments). Of those that can start
+    /// first, the one named first is taken; one it does not name comes after
+    /// those it does, and a name the request does not have is passed over.
+    /// With a [`dispatching_config`](Self::dispatching_config) the request is
+    /// refused: both would decide. Read by the dispatching path only.
+    pub decision_order: Option<Vec<String>>,
 }
 
 impl ScheduleRequest {
@@ -71,7 +81,14 @@ impl ScheduleRequest {
             outsourcing_manager: None,
             site_transitions: None,
             fixed_assignments: Vec::new(),
+            decision_order: None,
         }
+    }
+
+    /// Builder: the order to decide the operations in (see [`Self::decision_order`]).
+    pub fn with_decision_order(mut self, operations: Vec<String>) -> Self {
+        self.decision_order = Some(operations);
+        self
     }
 
     /// Builder: assignments to keep as they are (see [`Self::fixed_assignments`]).
@@ -179,6 +196,8 @@ pub enum ScheduleError {
     /// The search settings are invalid (a population too small, a fraction
     /// out of range, …).
     Settings(u_metaheur::ConfigError),
+    /// Two parts of the request that exclude each other.
+    Conflict(&'static str),
 }
 
 impl std::fmt::Display for ScheduleError {
@@ -189,6 +208,7 @@ impl std::fmt::Display for ScheduleError {
                 write!(f, "the request cannot be scheduled: {}", errors.join("; "))
             }
             Self::Settings(error) => write!(f, "invalid search settings: {error}"),
+            Self::Conflict(which) => write!(f, "the request contradicts itself: {which}"),
             Self::Broken(violations) => {
                 let violations: Vec<&str> = violations.iter().map(|v| v.message.as_str()).collect();
                 write!(
@@ -207,7 +227,9 @@ impl From<ScheduleError> for crate::error::UapsError {
     fn from(error: ScheduleError) -> Self {
         use crate::error::ErrorCode;
         let code = match error {
-            ScheduleError::Refused(_) | ScheduleError::Settings(_) => ErrorCode::InvalidInput,
+            ScheduleError::Refused(_) | ScheduleError::Settings(_) | ScheduleError::Conflict(_) => {
+                ErrorCode::InvalidInput
+            }
             ScheduleError::Broken(_) => ErrorCode::SchedulingFailed,
         };
         Self::new(code, error.to_string())
@@ -285,17 +307,16 @@ impl SimpleScheduler {
 
     /// 납기 위반 체크
     pub(crate) fn check_due_dates(schedule: &mut Schedule, jobs: &[Job]) {
+        // Job 마다 마지막 종료 시각 — 나눠 놓은 공정은 모든 조각을 센다.
+        let mut ends: HashMap<String, i64> = HashMap::new();
+        for a in &schedule.assignments {
+            let end = ends.entry(a.job_id.clone()).or_insert(a.end_ms);
+            *end = (*end).max(a.end_ms);
+        }
         for job in jobs {
             if let Some(due_date) = job.due_date {
                 let due_ms = due_date.as_millis();
-
-                // Job의 마지막 Operation 종료 시간 찾기
-                let job_end_time = job
-                    .operations
-                    .iter()
-                    .filter_map(|op| schedule.assignment_for_operation(&op.id).map(|a| a.end_ms))
-                    .max()
-                    .unwrap_or(0);
+                let job_end_time = ends.get(&job.id).copied().unwrap_or(0);
 
                 if job_end_time > due_ms {
                     let delay = job_end_time - due_ms;

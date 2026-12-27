@@ -34,6 +34,12 @@
         "start_ms": 135000
       }
     ],
+    "decision_order": [
+      "J0-1",
+      "J1-1",
+      "J2-1",
+      "J3-1"
+    ],
     "makespan_ms": 185000,
     "tasks": [
       {

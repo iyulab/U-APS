@@ -590,7 +590,11 @@ var finalSchedule = session.ApplyEvents(events);
 // 이미 시작한 공정은 그 자리에 두고 나머지를 둘레에 놓는다 (디스패칭만 읽는다)
 request.FixedAssignments = [new Assignment { OperationId = "O1", ResourceId = "M1", StartMs = start, EndMs = end }];
 
-// 또는 탐색 알고리즘을 고른다 — 유지할 배정과 함께 쓰면 거절된다
+// 시간이 계획과 어긋났을 때 계획의 차례를 이어 간다 — 규칙 대신 계획이 정한 순서로 나머지를 놓는다
+// (DispatchingConfig · Algorithm 과 함께 쓰면 거절된다)
+request.DecisionOrder = plan.DecisionOrder;
+
+// 또는 탐색 알고리즘을 고른다 — 유지할 배정이나 차례와 함께 쓰면 거절된다
 request.Algorithm = SchedulingAlgorithm.GeneticAlgorithm;
 request.TimeoutMs = 10_000;
 request.Parallel = true; // 여러 스레드로 탐색한다 (기본: 하나)

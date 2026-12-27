@@ -72,6 +72,22 @@ struct FfiScheduleRequest {
     /// Assignments to keep as they are (pins) — read by the default path only.
     #[serde(default)]
     fixed_assignments: Option<Vec<Assignment>>,
+    /// Operations in the order to decide them — read by the default path only.
+    #[serde(default)]
+    decision_order: Option<Vec<String>>,
+}
+
+impl FfiScheduleRequest {
+    /// A field only the default (dispatching) path reads, when the request has one.
+    fn dispatching_only(&self) -> Option<&'static str> {
+        if self.fixed_assignments.is_some() {
+            Some("fixed_assignments")
+        } else if self.decision_order.is_some() {
+            Some("decision_order")
+        } else {
+            None
+        }
+    }
 }
 
 /// The [`ScheduleRequest`] a `uaps_schedule` request without `algorithm`
@@ -94,6 +110,7 @@ pub fn schedule_request_from_json(json: &str) -> Result<ScheduleRequest, serde_j
         outsourcing_manager: r.outsourcing_manager,
         site_transitions: r.site_transitions,
         fixed_assignments: r.fixed_assignments.unwrap_or_default(),
+        decision_order: r.decision_order,
     })
 }
 
@@ -192,10 +209,11 @@ unsafe fn schedule_json(request_json: *const c_char, result_ptr: *mut *mut c_cha
     };
 
     // algorithm 필드 유무에 따라 분기
-    match ffi_request.algorithm {
-        // Pins are kept by the dispatching path; the other algorithms would
-        // take them and drop them, so they are refused instead.
-        Some(algorithm) if ffi_request.fixed_assignments.is_some() => {
+    match (ffi_request.algorithm, ffi_request.dispatching_only()) {
+        // Pins are kept and an order is followed by the dispatching path; the
+        // other algorithms would take them and drop them, so they are refused
+        // instead.
+        (Some(algorithm), Some(field)) => {
             let response = FfiScheduleResponse {
                 success: false,
                 schedule: None,
@@ -204,13 +222,13 @@ unsafe fn schedule_json(request_json: *const c_char, result_ptr: *mut *mut c_cha
                 search: None,
                 warnings: None,
                 error: Some(format!(
-                    "fixed_assignments is read by the default (dispatching) path only -- leave `algorithm` out to keep assignments, or leave fixed_assignments out to run {algorithm:?}"
+                    "{field} is read by the default (dispatching) path only -- leave `algorithm` out to have it read, or leave {field} out to run {algorithm:?}"
                 )),
             };
             *result_ptr = response_to_ptr(&response);
             -1
         }
-        Some(algorithm) => {
+        (Some(algorithm), None) => {
             // SchedulingEngine 경로: algorithm, KPI, metrics, validation 모두 지원
             let config = EngineConfig {
                 algorithm,
@@ -274,7 +292,7 @@ unsafe fn schedule_json(request_json: *const c_char, result_ptr: *mut *mut c_cha
                 }
             }
         }
-        None => {
+        (None, _) => {
             // 기본 경로: u-schedule 디스패처로 배치하고 응답 모양으로 되읽는다
             let request = ScheduleRequest {
                 jobs: ffi_request.jobs,
@@ -292,6 +310,7 @@ unsafe fn schedule_json(request_json: *const c_char, result_ptr: *mut *mut c_cha
                 outsourcing_manager: ffi_request.outsourcing_manager,
                 site_transitions: ffi_request.site_transitions,
                 fixed_assignments: ffi_request.fixed_assignments.unwrap_or_default(),
+                decision_order: ffi_request.decision_order,
             };
 
             match SimpleScheduler::new().schedule(&request) {

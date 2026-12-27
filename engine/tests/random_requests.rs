@@ -409,6 +409,129 @@ fn schedules_keep_random_requests() {
     assert!(split >= 10, "{split} of 200 schedules split an operation");
 }
 
+/// The order a schedule lists its decisions in gives the schedule back, for
+/// every shape of request — split and overlapping operations, providers,
+/// crews, set-ups, sites; and it gives the rest of it back around what has
+/// started, kept as it is.
+#[test]
+fn the_decision_order_of_a_schedule_gives_it_back() {
+    let rows = |s: &Schedule| {
+        let mut rows: Vec<_> = s
+            .assignments
+            .iter()
+            .map(|a| {
+                (
+                    a.operation_id.clone(),
+                    a.resource_id.clone(),
+                    a.start_ms,
+                    a.end_ms,
+                )
+            })
+            .collect();
+        rows.sort();
+        rows
+    };
+    let mut rng = SmallRng::seed_from_u64(11);
+    let (mut kept, mut by_rule_alone) = (0, 0);
+    for case in 0..200 {
+        let request = random_request(&mut rng, Features::ALL);
+        let plan = SimpleScheduler::new().schedule(&request).expect("placed");
+        let mut follow = request.clone();
+        follow.dispatching_config = None;
+        by_rule_alone += usize::from(
+            rows(&SimpleScheduler::new().schedule(&follow).expect("placed")) != rows(&plan),
+        );
+        follow.decision_order = Some(plan.decision_order.clone());
+        let again = SimpleScheduler::new().schedule(&follow).expect("placed");
+        assert_eq!(rows(&again), rows(&plan), "case {case}");
+        assert_eq!(again.decision_order, plan.decision_order, "case {case}");
+
+        // What had started by the middle of the plan is kept. A part of a split
+        // operation and an operation without a resource cannot be.
+        let from = request.start_time_ms;
+        let now = from + (plan.makespan_ms - from) / 2;
+        let started: Vec<_> = plan
+            .assignments
+            .iter()
+            .filter(|a| a.start_ms < now)
+            .cloned()
+            .collect();
+        let whole = started.iter().all(|a| {
+            a.part.is_none() && a.resource_id != "NONE" && !a.resource_id.starts_with("OUTSOURCE:")
+        });
+        if started.is_empty() || !whole {
+            continue;
+        }
+        follow.fixed_assignments = started;
+        let rest = SimpleScheduler::new().schedule(&follow).expect("placed");
+        assert_eq!(rows(&rest), rows(&plan), "case {case}: the rest");
+        kept += 1;
+    }
+    assert!(kept >= 15, "{kept} of 200 plans carried on");
+    // Without the order the schedule is another one often enough to tell.
+    assert!(by_rule_alone >= 20, "{by_rule_alone} of 200 differ");
+}
+
+#[test]
+fn an_order_and_a_rule_together_are_refused() {
+    let request = ScheduleRequest::new(vec![], vec![])
+        .with_dispatching_rule(uaps_engine::DispatchingRuleName::Edd)
+        .with_decision_order(vec![]);
+    let refused = SimpleScheduler::new()
+        .schedule(&request)
+        .expect_err("refused");
+    assert!(refused.to_string().contains("decision_order"), "{refused}");
+}
+
+/// A job is reported late when the last of its work ends late, in whichever
+/// part of a split operation that is, and by as much.
+#[test]
+fn a_job_is_late_when_its_last_part_is() {
+    const MINUTE: i64 = 60_000;
+    let on = |id: &str, equipment: &[&str], minutes: i64| {
+        Operation::new(format!("{id}-0"), id, 1)
+            .with_time(0, minutes * MINUTE, 0)
+            .with_equipment(equipment.iter().map(|e| e.to_string()).collect())
+    };
+    // Two halves of half an hour, no smaller: E0 is free at once, E1 ten
+    // minutes later, so the halves end at 30 and 40.
+    let mut split = on("SPLIT", &["E0", "E1"], 60);
+    split.is_splittable = true;
+    split.split_config = Some(SplitConfig {
+        min_split_size_ms: 30 * MINUTE,
+        max_splits: 2,
+        split_setup_overhead_ms: 0,
+    });
+    let late_by = |due: i64| {
+        let jobs = vec![
+            Job::new("FIRST")
+                .with_priority(10)
+                .with_operation(on("FIRST", &["E1"], 10)),
+            Job::new("SPLIT")
+                .with_due_date(Timestamp::from_millis(MONDAY + due * MINUTE))
+                .with_operation(split.clone()),
+        ];
+        let mut request =
+            ScheduleRequest::new(jobs, ["E0", "E1"].map(Resource::equipment).to_vec());
+        request.start_time_ms = MONDAY;
+        let plan = SimpleScheduler::new().schedule(&request).expect("placed");
+        let mut ends: Vec<i64> = plan
+            .assignments
+            .iter()
+            .filter(|a| a.job_id == "SPLIT")
+            .map(|a| (a.end_ms - MONDAY) / MINUTE)
+            .collect();
+        ends.sort_unstable();
+        assert_eq!(ends, [30, 40]);
+        plan.violations
+            .iter()
+            .filter(|v| matches!(v.constraint_type, ConstraintType::DueDate))
+            .count()
+    };
+    assert_eq!(late_by(40), 0);
+    assert_eq!(late_by(35), 1);
+}
+
 /// The other algorithms (`SchedulingEngine` with `algorithm` set) on random
 /// requests using only what every one of them reads — alternatives,
 /// efficiencies, workers, set-ups, priorities, due dates, release times —

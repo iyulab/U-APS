@@ -18,6 +18,15 @@ published to a registry — it ships inside those packages.
 - `parallel` in a request (SDK `ScheduleRequest.Parallel`, `parallel` in the `options` of a request file): a genetic search
   places the schedules of a generation on several threads, one per core or `RAYON_NUM_THREADS`, and so tries more of
   them in its time. Off by default.
+- A schedule that dispatching or a dispatching search placed lists the operations in the order they were decided
+  (`decision_order`, SDK: `Schedule.DecisionOrder`), and a request can be decided by such an order instead of a rule
+  (`decision_order`, SDK: `ScheduleRequest.DecisionOrder`). With `FixedAssignments` for what has started it carries a
+  searched plan on when times slip; the rule used to decide the rest afresh, and what the search had gained was lost.
+  Refused with a dispatching configuration or an algorithm.
+
+### Fixed
+
+- A job whose split operation ends late in a later part is reported late. Only the end of the first part was read.
 
 ### Changed
 

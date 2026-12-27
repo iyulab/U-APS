@@ -317,6 +317,7 @@ mod tests {
             makespan_ms: 60_000,
             violations: vec![],
             tasks: vec![],
+            decision_order: Vec::new(),
         }
     }
 

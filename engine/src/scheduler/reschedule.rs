@@ -990,6 +990,7 @@ mod tests {
             makespan_ms: 20_000,
             violations: vec![],
             tasks: vec![],
+            decision_order: Vec::new(),
         }
     }
 
@@ -1026,6 +1027,7 @@ mod tests {
             makespan_ms: 5_000,
             violations: vec![],
             tasks: vec![],
+            decision_order: Vec::new(),
         }
     }
 
