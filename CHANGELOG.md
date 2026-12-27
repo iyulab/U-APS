@@ -13,6 +13,8 @@ published to a registry — it ships inside those packages.
 
 ## [Unreleased]
 
+## [1.15.0] - 2026-12-27
+
 ### Added
 
 - `parallel` in a request (SDK `ScheduleRequest.Parallel`, `parallel` in the `options` of a request file): a genetic search
