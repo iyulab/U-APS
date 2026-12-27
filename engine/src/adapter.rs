@@ -95,7 +95,11 @@ pub fn to_problem(request: &ScheduleRequest) -> Adapted {
                 if calendar.time_windows.is_empty() && r.unavailable.iter().any(endless) {
                     calendar = calendar.with_window(BEFORE_ALL_MS, horizon);
                 }
-                for slot in &r.unavailable {
+                // One that starts past it lies where nothing works anyway.
+                let beyond = |slot: &crate::TimeSlot| {
+                    horizon <= slot.start_ms && slot.start_ms <= slot.end_ms
+                };
+                for slot in r.unavailable.iter().filter(|slot| !beyond(slot)) {
                     calendar = calendar.with_blocked(slot.start_ms, slot.end_ms.min(horizon));
                 }
                 out = out.with_calendar(calendar);

@@ -13,6 +13,11 @@ published to a registry — it ships inside those packages.
 
 ## [Unreleased]
 
+### Fixed
+
+- An unavailable slot that starts more than 366 days after the start of the schedule no longer refuses the request
+  ("starts at … ms, after its end at … ms").
+
 ## [1.15.0] - 2026-12-27
 
 ### Added

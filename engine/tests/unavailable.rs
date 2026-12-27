@@ -208,3 +208,32 @@ fn a_daily_window_outside_the_shifts_is_reported() {
     );
     assert!(schedule.violations.iter().any(|v| v.target_id == "O1"));
 }
+
+/// Slots further ahead than a calendar is laid out (366 days): the request used to be refused as if each started after
+/// its own end. The slots before that still hold, with shifts of its own or without.
+#[test]
+fn a_slot_more_than_a_year_ahead_does_not_refuse_the_request() {
+    let year = 366 * 24 * HOUR;
+    for calendar in [None, Some(Calendar::default_day())] {
+        let mut oven = Resource::equipment("OVEN")
+            .with_unavailable(TimeSlot::new(8 * HOUR, 16 * HOUR))
+            .with_unavailable(TimeSlot::new(year, year + HOUR))
+            .with_unavailable(TimeSlot::new(year + 24 * HOUR, year + 32 * HOUR));
+        let mut request = oven_request(lot_op("A", 6, 6), lot_op("B", 12, 8));
+        if let Some(calendar) = calendar {
+            oven.calendar_id = Some(calendar.id.clone());
+            request = request.with_calendar(calendar);
+        }
+        request.resources = vec![oven];
+        let schedule = SimpleScheduler::new()
+            .schedule(&request)
+            .expect("schedules");
+        for op in ["A-1", "B-1"] {
+            let spans = worked_spans(&schedule, op);
+            assert!(!spans.is_empty(), "{op} is scheduled");
+            assert!(spans
+                .iter()
+                .all(|&(begin, end)| end <= 8 * HOUR || begin >= 16 * HOUR));
+        }
+    }
+}
