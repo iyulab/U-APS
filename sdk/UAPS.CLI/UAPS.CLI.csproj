@@ -17,10 +17,11 @@
        consumer of this one package needs. -->
   <ItemGroup>
     <None Include="README.md" Pack="true" PackagePath="\" />
-    <!-- The notices of the crates in the native engine are written right before
-         packing (scripts/third_party_notices.py); without the file, packing fails. -->
+    <!-- The notices of the crates in the native engine and of the NuGet packages
+         this tool contains are written right before
+         packing (scripts/dotnet_notices.py); without the file, packing fails. -->
     <None Include="../../LICENSE" Pack="true" PackagePath="\" />
-    <None Include="../THIRD-PARTY-NOTICES" Pack="true" PackagePath="\" />
+    <None Include="THIRD-PARTY-NOTICES" Pack="true" PackagePath="\" />
   </ItemGroup>
 
   <ItemGroup>

@@ -17,6 +17,8 @@ published to a registry — it ships inside those packages.
 
 - The NuGet packages carry `LICENSE` and `THIRD-PARTY-NOTICES`: the crates compiled into the native engine, with their
   licence texts, taken from the build being packed.
+- The downloadable CLI bundles carry `LICENSE` and `THIRD-PARTY-NOTICES` too. The notices of the CLI, tool package and
+  bundles, also cover the NuGet packages it contains, and in the bundles the .NET runtime.
 
 ### Fixed
 

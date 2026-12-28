@@ -13,6 +13,7 @@ ras/target/
 sdk/UAPS.SDK/runtimes/
 # Written by scripts/third_party_notices.py right before `dotnet pack`
 sdk/THIRD-PARTY-NOTICES
+sdk/UAPS.CLI/THIRD-PARTY-NOTICES
 
 # C#
 ## Build results

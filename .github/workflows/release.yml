@@ -208,7 +208,9 @@ jobs:
           toolchain: stable
 
       - name: Write third-party notices
-        run: python3 scripts/third_party_notices.py --manifest-path engine/Cargo.toml --targets-from .github/workflows/release.yml --output sdk/THIRD-PARTY-NOTICES
+        run: |
+          python3 scripts/third_party_notices.py --manifest-path engine/Cargo.toml --targets-from .github/workflows/release.yml --output sdk/THIRD-PARTY-NOTICES
+          python3 scripts/dotnet_notices.py --deps sdk/UAPS.CLI/bin/Release/net10.0/UAPS.CLI.deps.json --native sdk/THIRD-PARTY-NOTICES --output sdk/UAPS.CLI/THIRD-PARTY-NOTICES
 
       - name: Pack SDK
         working-directory: sdk/UAPS.SDK
@@ -282,6 +284,21 @@ jobs:
         shell: bash
         run: |
           cp native/* publish/${{ matrix.rid }}/
+
+      # The bundle contains the engine, the NuGet packages the CLI was built on and
+      # the .NET runtime. The last two are read from the bundle's own deps.json.
+      - uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8 # master
+        with:
+          toolchain: stable
+      - name: Write licence and third-party notices
+        shell: bash
+        run: |
+          py=$(command -v python3 || command -v python)
+          bundle=publish/${{ matrix.rid }}
+          "$py" scripts/third_party_notices.py --manifest-path engine/Cargo.toml --targets-from .github/workflows/release.yml --output native-notices
+          "$py" scripts/dotnet_notices.py --deps "$bundle/UAPS.CLI.deps.json" --native native-notices --output "$bundle/THIRD-PARTY-NOTICES"
+          cp LICENSE "$bundle/LICENSE"
+          grep -q "Microsoft.NETCore.App.Runtime.${{ matrix.rid }} " "$bundle/THIRD-PARTY-NOTICES"
 
       - name: Create archive (Windows)
         if: matrix.os == 'windows-latest'
