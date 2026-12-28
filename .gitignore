@@ -11,6 +11,8 @@ ras/target/
 # UAPS.SDK native engine binaries, staged per-RID before `dotnet pack`
 # (release.yml's build-dotnet job; regenerated every release, never committed)
 sdk/UAPS.SDK/runtimes/
+# Written by scripts/third_party_notices.py right before `dotnet pack`
+sdk/THIRD-PARTY-NOTICES
 
 # C#
 ## Build results

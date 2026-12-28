@@ -150,6 +150,10 @@ jobs:
         working-directory: sdk
       - run: dotnet build -c Release -p:EnableWindowsTargeting=true --no-restore
         working-directory: sdk
+      # A crate whose licence is not accepted, or not given, fails here rather than
+      # in the release workflow.
+      - name: Third-party notices can be written
+        run: python3 scripts/third_party_notices.py --manifest-path engine/Cargo.toml --targets-from .github/workflows/release.yml --output sdk/THIRD-PARTY-NOTICES
       - name: Test SDK against the engine
         run: dotnet test UAPS.SDK.Tests -p:EnableWindowsTargeting=true
         working-directory: sdk

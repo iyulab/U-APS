@@ -13,6 +13,11 @@ published to a registry — it ships inside those packages.
 
 ## [Unreleased]
 
+### Added
+
+- The NuGet packages carry `LICENSE` and `THIRD-PARTY-NOTICES`: the crates compiled into the native engine, with their
+  licence texts, taken from the build being packed.
+
 ### Fixed
 
 - An unavailable slot that starts more than 366 days after the start of the schedule no longer refuses the request

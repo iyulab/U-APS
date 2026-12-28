@@ -203,6 +203,13 @@ jobs:
         working-directory: sdk
         run: dotnet test -c Release --no-build --verbosity normal
 
+      - uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8 # master
+        with:
+          toolchain: stable
+
+      - name: Write third-party notices
+        run: python3 scripts/third_party_notices.py --manifest-path engine/Cargo.toml --targets-from .github/workflows/release.yml --output sdk/THIRD-PARTY-NOTICES
+
       - name: Pack SDK
         working-directory: sdk/UAPS.SDK
         run: dotnet pack -c Release --no-build -o ../../artifacts/nuget
@@ -210,6 +217,16 @@ jobs:
       - name: Pack CLI as dotnet tool
         working-directory: sdk/UAPS.CLI
         run: dotnet pack -c Release --no-build -o ../../artifacts/nuget
+
+      # The native engine links third-party crates: whoever ships the packages needs
+      # their notices, and finds them only in the packages.
+      - name: The packages carry their licence and notices
+        run: |
+          for package in artifacts/nuget/*.nupkg; do
+            for file in LICENSE THIRD-PARTY-NOTICES; do
+              unzip -Z1 "$package" | grep -qx "$file" || { echo "::error::$package does not carry $file"; exit 1; }
+            done
+          done
 
       - name: Upload NuGet packages
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
