@@ -2,7 +2,7 @@ name: CI
 
 on:
   push:
-    branches: [main]
+    branches: [main, 'feat/**', 'fix/**', 'chore/**']
   pull_request:
     branches: [main]
 
@@ -58,9 +58,9 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # Windows runners bill at 2x on private repos; test Windows only
-        # post-merge on main, PRs run ubuntu only.
-        os: ${{ github.ref == 'refs/heads/main' && fromJSON('["ubuntu-latest", "windows-latest"]') || fromJSON('["ubuntu-latest"]') }}
+        # Every push tests both: a release accepts any passed run of its commit,
+        # so a run on a topic branch must test as much as one on main.
+        os: ${{ github.event_name == 'push' && fromJSON('["ubuntu-latest", "windows-latest"]') || fromJSON('["ubuntu-latest"]') }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8 # master
@@ -76,9 +76,9 @@ jobs:
   bench:
     name: Benchmark Build
     runs-on: ubuntu-latest
-    # Bench build is a compile-only regression guard; run it post-merge on main
-    # rather than on every PR to save Actions minutes.
-    if: github.ref == 'refs/heads/main'
+    # Bench build is a compile-only regression guard; run it on pushes rather
+    # than on every PR.
+    if: github.event_name == 'push'
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8 # master

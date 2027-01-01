@@ -320,10 +320,29 @@ jobs:
           path: artifacts/
           retention-days: 1
 
+  # CI starts on the same push and tests more platforms than this workflow does.
+  # A package on a registry cannot be taken back, so publishing waits for CI.
+  ci:
+    name: CI passed on this commit
+    needs: extract-version
+    if: needs.extract-version.outputs.should_release == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 75
+    permissions:
+      contents: read
+      actions: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Wait for CI
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash scripts/wait-for-ci.sh
+
   # Create GitHub release on this repo (public since the OSS conversion --
   # no more reason to route through a separate U-APS-releases repo)
   create-release:
-    needs: [extract-version, build-native, build-dotnet, build-cli]
+    needs: [extract-version, build-native, build-dotnet, build-cli, ci]
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -368,7 +387,7 @@ jobs:
 
   # Publish to GitHub Packages (nuget.org goes through the central publisher below)
   publish-nuget:
-    needs: [extract-version, build-dotnet, create-release]
+    needs: [extract-version, build-dotnet, ci, create-release]
     runs-on: ubuntu-latest
     # The registry decides (`should_release`, also true when forced) -- not the
     # event: a manual run of a version nuget.org lacks must publish it too.
@@ -401,7 +420,7 @@ jobs:
   # call must not run for a pull request.
   publish-nuget-org:
     name: Publish to NuGet.org (central)
-    needs: [extract-version, build-dotnet, create-release]
+    needs: [extract-version, build-dotnet, ci, create-release]
     if: needs.extract-version.outputs.should_release == 'true'
     uses: iyulab/nuget-publish/.github/workflows/request.yml@de1e58c8bcefaf88f497fcb58899a1c6e84f4e29 # main
     permissions: {}
