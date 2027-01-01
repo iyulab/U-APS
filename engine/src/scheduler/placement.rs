@@ -348,7 +348,7 @@ pub(crate) fn report_breaks(request: &ScheduleRequest, schedule: &mut Schedule) 
             }
             V::EarlyStart => ConstraintType::EarliestStart,
             V::PrecedenceViolation | V::SynchronizeViolation => ConstraintType::Precedence,
-            V::CapacityExceeded => ConstraintType::Capacity,
+            V::CapacityExceeded | V::JoinedRunningLoad | V::MixedLoad => ConstraintType::Capacity,
             V::ResourceUnavailable | V::TimeWindowViolation => ConstraintType::WorkingTime,
             V::DurationTooShort => ConstraintType::Duration,
             V::DeadlineMiss => continue,

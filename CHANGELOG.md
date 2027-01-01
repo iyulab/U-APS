@@ -31,7 +31,7 @@ published to a registry — it ships inside those packages.
 
 - The genetic search works on every late order, not only on the chain that ends last. The same seed gives another
   schedule than before where an order has a due date and lateness has a weight.
-- Requires u-schedule 0.43.
+- Requires u-schedule 0.44.
 
 ## [1.15.0] - 2026-12-27
 
