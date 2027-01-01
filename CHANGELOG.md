@@ -24,6 +24,14 @@ published to a registry — it ships inside those packages.
 
 - An unavailable slot that starts more than 366 days after the start of the schedule no longer refuses the request
   ("starts at … ms, after its end at … ms").
+- An operation that is interrupted at the end of a shift and resumed in the next is dispatched about as fast as other
+  work. Schedules are the same.
+
+### Changed
+
+- The genetic search works on every late order, not only on the chain that ends last. The same seed gives another
+  schedule than before where an order has a due date and lateness has a weight.
+- Requires u-schedule 0.43.
 
 ## [1.15.0] - 2026-12-27
 
