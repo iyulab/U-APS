@@ -49,9 +49,13 @@ pub struct ScheduleRequest {
     pub site_transitions: Option<SiteTransitions>,
     /// Assignments kept as they are (pins): each is held verbatim — its
     /// resource reserved over its interval, its operation not placed again —
-    /// and a pin that breaks the request (a resource no longer available
-    /// then, …) is reported as a violation, never moved. A rescheduling
-    /// strategy pins what it keeps. Read by the dispatching path only.
+    /// and never moved. A pin that breaks the request (a resource no longer
+    /// available then, …) refuses it ([`ScheduleError::Broken`]); one with no
+    /// time for the changeover its set-up matrix asks for is a
+    /// [`Duration`](super::ConstraintType::Duration) violation of the schedule,
+    /// judged by the time the pin has beyond its processing — it need not
+    /// state its `setup_ms`. A rescheduling strategy pins what it keeps. Read
+    /// by the dispatching path only.
     pub fixed_assignments: Vec<Assignment>,
     /// Operations in the order to decide them, in place of a dispatching rule
     /// — a plan's own [`Schedule::decision_order`], to carry it on around

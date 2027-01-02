@@ -311,6 +311,57 @@ public class ScheduleResultTests
         StartOf("LATE-1").Should().Be(90_000);
     }
 
+    /// <summary>An hour each of A and B on M1, half an hour to change over from one to the other.</summary>
+    private static ScheduleRequest TwoProducts() => new()
+    {
+        Jobs =
+        [
+            new Job { Id = "A", ProductName = "A" }.WithOperation(Operation.Create("A-1", "A", 1).WithTime(0, 3_600_000, 0).WithEquipment("M1")),
+            new Job { Id = "B", ProductName = "B" }.WithOperation(Operation.Create("B-1", "B", 1).WithTime(0, 3_600_000, 0).WithEquipment("M1")),
+        ],
+        Resources = [Resource.Equipment("M1")],
+        StartTimeMs = 0,
+        SetupMatrices = new SetupMatrixCollection()
+            .WithMatrix(new SetupMatrix { ResourceId = "M1" }.WithSymmetricSetup("A", "B", 1_800_000)),
+    };
+
+    [Fact]
+    public void Schedule_KeptAssignments_KeepTheirSetup()
+    {
+        using var client = new SchedulerClient();
+        var request = TwoProducts();
+        var plan = client.Schedule(request).Schedule!;
+        plan.Assignments.Select(a => a.SetupMs).Should().Equal(0, 1_800_000);
+
+        request.FixedAssignments = plan.Assignments;
+        var kept = client.Schedule(request);
+
+        kept.Success.Should().BeTrue(kept.Error ?? "");
+        kept.Schedule!.Assignments.Select(a => a.SetupMs).Should().Equal(0, 1_800_000);
+        kept.Schedule.Violations.Should().BeEmpty();
+        new UAPS.SDK.Analytics.KpiCalculator(kept.Schedule, request.Jobs, request.Resources).Calculate()
+            .ResourceUtilization.Single().SetupMinutes.Should().Be(30);
+    }
+
+    [Fact]
+    public void Schedule_KeptAssignmentWithNoTimeForItsChangeover_IsReported()
+    {
+        using var client = new SchedulerClient();
+        var request = TwoProducts();
+        Assignment Kept(string operation, long start, long end) =>
+            new() { OperationId = operation, ResourceId = "M1", StartMs = start, EndMs = end };
+
+        request.FixedAssignments = [Kept("A-1", 0, 3_600_000), Kept("B-1", 3_600_000, 9_000_000)];
+        client.Schedule(request).Schedule!.Violations.Should().BeEmpty("the interval has the half hour, stated or not");
+
+        request.FixedAssignments = [Kept("A-1", 0, 3_600_000), Kept("B-1", 3_600_000, 7_200_000)];
+        var result = client.Schedule(request);
+        result.Success.Should().BeTrue(result.Error ?? "");
+        var violation = result.Schedule!.Violations.Should().ContainSingle().Subject;
+        violation.ConstraintType.Should().Be("Duration");
+        violation.TargetId.Should().Be("B-1");
+    }
+
     [Fact]
     public void Schedule_DecisionOrder_IsRefusedWithARuleOrAnAlgorithm()
     {

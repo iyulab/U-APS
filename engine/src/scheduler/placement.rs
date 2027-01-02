@@ -174,6 +174,8 @@ pub(super) fn sequence_search(
 /// pinned resource brings its companions' pins over the same interval. A part
 /// of a split operation, and an operation that holds no resource (away at a
 /// provider, or with nothing to hold), cannot be pinned: they are placed again.
+/// A pin states the set-up it was kept with, as far as its interval has time
+/// for it beside the work: what it says of its set-up is no reason to refuse it.
 fn pins(
     request: &ScheduleRequest,
     problem: &u_schedule::Problem,
@@ -199,7 +201,8 @@ fn pins(
             continue;
         }
         for resource in std::iter::once(&a.resource_id).chain(held.iter()) {
-            let pin = Pin::new(&a.operation_id, &a.job_id, resource, a.start_ms, a.end_ms);
+            let pin = Pin::new(&a.operation_id, &a.job_id, resource, a.start_ms, a.end_ms)
+                .with_setup(a.setup_ms);
             if !out
                 .iter()
                 .any(|p| p.activity_id == pin.activity_id && p.resource_id == pin.resource_id)
@@ -208,7 +211,99 @@ fn pins(
             }
         }
     }
+    let time_beside_work = time_beside_work(problem, &out);
+    for (pin, time) in out.iter_mut().zip(time_beside_work) {
+        pin.setup_ms = pin.setup_ms.min(time.max(0));
+    }
     out
+}
+
+/// For each of `assignments`, the working time of its interval beyond the
+/// operation's processing on the resources it holds -- the time there is to set
+/// up in. Negative where the work itself does not fit; none for an operation
+/// `problem` does not have.
+fn time_beside_work(
+    problem: &u_schedule::Problem,
+    assignments: &[u_schedule::models::Assignment],
+) -> Vec<i64> {
+    type Piece<'a> = (&'a str, Option<i32>);
+    fn piece(a: &u_schedule::models::Assignment) -> Piece<'_> {
+        (&a.activity_id, a.part.map(|p| p.index))
+    }
+    let activities: HashMap<&str, &u_schedule::models::Activity> = problem
+        .tasks()
+        .iter()
+        .flat_map(|t| &t.activities)
+        .map(|a| (a.id.as_str(), a))
+        .collect();
+    let resources: HashMap<&str, &u_schedule::models::Resource> = problem
+        .resources()
+        .iter()
+        .map(|r| (r.id.as_str(), r))
+        .collect();
+    let mut held: HashMap<Piece, Vec<&str>> = HashMap::new();
+    for a in assignments {
+        held.entry(piece(a)).or_default().push(&a.resource_id);
+    }
+    assignments
+        .iter()
+        .map(|a| {
+            let Some(&activity) = activities.get(a.activity_id.as_str()) else {
+                return 0;
+            };
+            let on = &held[&piece(a)];
+            let calendars: Vec<&u_schedule::models::Calendar> = on
+                .iter()
+                .filter_map(|r| resources.get(r)?.calendar.as_ref())
+                .chain(activity.calendar.as_ref())
+                .collect();
+            let working: i64 = joint_working_spans(&calendars, a.start_ms, a.end_ms)
+                .iter()
+                .map(|(from, to)| to - from)
+                .sum();
+            // A companion of another resource held takes no time of its own.
+            let runs_on = on.iter().copied().filter(|r| {
+                !on.iter().any(|p| {
+                    resources
+                        .get(p)
+                        .is_some_and(|p| p.companions.iter().any(|c| c == r))
+                })
+            });
+            let work = match a.part {
+                Some(part) => activity.part(part).duration_on(runs_on),
+                None => activity.duration_on(runs_on),
+            };
+            working - work.process_ms - work.teardown_ms
+        })
+        .collect()
+}
+
+/// Where `schedule` leaves no time for a changeover `matrices` ask for. An
+/// assignment is judged by the time it has beside its work
+/// ([`time_beside_work`]), not by the set-up it states: a person who keeps an
+/// operation in its place states its interval, seldom how that divides.
+fn missing_changeovers(
+    problem: &u_schedule::Problem,
+    matrices: &u_schedule::models::TransitionMatrixCollection,
+    schedule: &u_schedule::models::Schedule,
+) -> Vec<u_schedule::models::Violation> {
+    if matrices.is_empty() {
+        return Vec::new();
+    }
+    let mut judged = u_schedule::models::Schedule::new();
+    let time = time_beside_work(problem, &schedule.assignments);
+    for (a, time) in schedule.assignments.iter().zip(time) {
+        judged.add_assignment(a.clone().with_setup(time.max(0)));
+    }
+    u_schedule::scheduler::check_changeovers(
+        &judged,
+        &u_schedule::scheduler::FeasibilityInput {
+            tasks: problem.tasks(),
+            resources: problem.resources(),
+            constraints: &[],
+        },
+        matrices,
+    )
 }
 
 /// Schedules `request` exactly: u-schedule's `ScheduleCpBuilder` model of the
@@ -279,14 +374,17 @@ pub(crate) fn exact(
 /// Where `schedule` — by any of this engine's algorithms — breaks `request`,
 /// judged by u-schedule's check on the request as the default scheduler
 /// states it: an operation without resources (`NONE`) or away at a provider
-/// (`OUTSOURCE:…`) as time of its own. Lateness is not a break (it is
-/// reported as such), nor is what the schedule already reports unfilled.
+/// (`OUTSOURCE:…`) as time of its own, and a changeover its set-up matrices
+/// ask for and the schedule has no time for ([`missing_changeovers`]).
+/// Lateness is not a break (it is reported as such), nor is what the schedule
+/// already reports unfilled.
 pub(crate) fn breaks(
     request: &ScheduleRequest,
     schedule: &Schedule,
 ) -> Vec<u_schedule::models::Violation> {
     use u_schedule::models::{Assignment as USAssignment, TimeOnlySpan};
-    let Ok(problem) = to_problem(request).problem else {
+    let adapted = to_problem(request);
+    let Ok(problem) = adapted.problem else {
         return Vec::new();
     };
     let problem = released_from(&problem, request.start_time_ms);
@@ -332,6 +430,11 @@ pub(crate) fn breaks(
         },
     )
     .into_iter()
+    .chain(missing_changeovers(
+        &problem,
+        &adapted.transition_matrices,
+        &us,
+    ))
     .filter(|v| v.violation_type != u_schedule::models::ViolationType::DeadlineMiss)
     .filter(|v| !reported.contains(v.entity_id.as_str()))
     .collect()
@@ -372,7 +475,7 @@ fn place(
     let adapted = to_problem(request);
     let problem = adapted.problem.map_err(ScheduleError::Refused)?;
     let mut scheduler = USScheduler::new()
-        .with_transition_matrices(adapted.transition_matrices)
+        .with_transition_matrices(adapted.transition_matrices.clone())
         .with_fixed_assignments(pins(request, &problem));
     if let Some(engine) = adapted.rule_engine {
         scheduler = scheduler.with_rule_engine(engine);
@@ -677,6 +780,17 @@ fn place(
             schedule.add_violation(Violation::unfilled_requirement_violation(
                 &op.id,
                 format!("Operation {} could not be scheduled{why}", op.id),
+            ));
+        }
+    }
+    // What was kept stays where it stands; where that leaves no time to change
+    // over to it, the schedule says so. Work placed here has its changeovers.
+    if !request.fixed_assignments.is_empty() {
+        for v in missing_changeovers(&problem, &adapted.transition_matrices, &placed) {
+            schedule.add_violation(Violation::broken(
+                ConstraintType::Duration,
+                &v.entity_id,
+                v.message,
             ));
         }
     }

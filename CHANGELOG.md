@@ -19,6 +19,10 @@ published to a registry — it ships inside those packages.
   licence texts, taken from the build being packed.
 - The downloadable CLI bundles carry `LICENSE` and `THIRD-PARTY-NOTICES` too. The notices of the CLI, tool package and
   bundles, also cover the NuGet packages it contains, and in the bundles the .NET runtime.
+- A schedule that leaves no time for a changeover its setup matrix asks for says so, as a `Duration` violation: for
+  assignments kept in place (`FixedAssignments`), and for algorithms that do not read setup matrices. Kept work is judged
+  by the time it has beyond its processing, so it need not state its setup, and it is never refused or moved for it.
+- `Assignment.SetupMs`: the setup at the head of an assignment.
 
 ### Fixed
 
@@ -26,6 +30,10 @@ published to a registry — it ships inside those packages.
   ("starts at … ms, after its end at … ms").
 - On a resource with a setup matrix, work no longer slips into the idle time ahead of a later part of a split
   operation: it got the setup it would have after that part, and the part kept the setup it had before.
+- Assignments kept from an earlier plan, by `FixedAssignments` or by rescheduling, keep their setup time; it was read back
+  as processing. Rescheduling places again a kept operation that lost its changeover because what ran before it moved,
+  outside the frozen zone.
+- The resource KPI counts the setup the plan gave each assignment, not the operation's own, which a setup matrix replaces.
 - An operation that is interrupted at the end of a shift and resumed in the next is dispatched about as fast as other
   work. Schedules are the same.
 

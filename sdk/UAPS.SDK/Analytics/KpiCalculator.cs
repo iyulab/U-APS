@@ -83,6 +83,8 @@ public class KpiCalculator
 
     private long GetSetupTimeForAssignment(Assignment assignment)
     {
+        // The plan's own: a changeover depends on what ran before, which the operation does not know.
+        if (assignment.SetupMs is { } placed) return placed;
         foreach (var job in _jobs)
         {
             var op = job.Operations.FirstOrDefault(o => o.Id == assignment.OperationId);

@@ -92,7 +92,7 @@ public class SchedulerClient : IDisposable
                 ["resource_id"] = a.ResourceId,
                 ["start_ms"] = a.StartMs,
                 ["end_ms"] = a.EndMs,
-                ["setup_ms"] = 0,
+                ["setup_ms"] = a.SetupMs ?? 0,
             };
             if (a.Part is { } part)
                 row["part"] = new JsonObject { ["index"] = part.Index, ["work_ms"] = part.WorkMs };
@@ -175,6 +175,7 @@ public class SchedulerClient : IDisposable
             ResourceId = a.ResourceId,
             StartMs = a.StartMs,
             EndMs = a.EndMs,
+            SetupMs = a.SetupMs ?? 0,
             Part = a.Part is { } p ? new AssignmentPartDto { Index = p.Index, WorkMs = p.WorkMs } : null,
         }).ToList();
     }
@@ -215,6 +216,7 @@ public class SchedulerClient : IDisposable
                 ResourceId = a.ResourceId,
                 StartMs = a.StartMs,
                 EndMs = a.EndMs,
+                SetupMs = a.SetupMs,
                 Part = a.Part is { } p ? new AssignmentPart(p.Index, p.WorkMs) : null
             }).ToList(),
             Violations = dto.Violations.Select(v => new Violation
@@ -844,6 +846,12 @@ public class Assignment
     public long StartMs { get; set; }
     public long EndMs { get; set; }
 
+    /// <summary>
+    /// 구간 앞쪽의 준비(교체) 시간(ms) — 셋업 매트릭스가 있는 설비에서는 앞 작업에 따라 정해진 값. 엔진의 계획에는
+    /// 늘 있다. 직접 적은 배정에서는 모르면 비워 둔다(null): 교체할 시간이 되는지는 구간의 길이로 판단한다.
+    /// </summary>
+    public long? SetupMs { get; set; }
+
     /// <summary>로트 분할된 공정의 몇 번째 조각인지와 맡은 처리 시간 — 통짜 공정은 null.</summary>
     public AssignmentPart? Part { get; set; }
 
@@ -1080,6 +1088,7 @@ internal class AssignmentDto
     public string ResourceId { get; set; } = string.Empty;
     public long StartMs { get; set; }
     public long EndMs { get; set; }
+    public long SetupMs { get; set; }
     public AssignmentPartDto? Part { get; set; }
 }
 

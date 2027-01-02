@@ -465,6 +465,11 @@ fn the_decision_order_of_a_schedule_gives_it_back() {
         follow.fixed_assignments = started;
         let rest = SimpleScheduler::new().schedule(&follow).expect("placed");
         assert_eq!(rows(&rest), rows(&plan), "case {case}: the rest");
+        // Kept with the set-up it had, and every changeover has its time.
+        let setups = |s: &Schedule| s.assignments.iter().map(|a| a.setup_ms).sum::<i64>();
+        assert_eq!(setups(&rest), setups(&plan), "case {case}: set-ups");
+        let short = |v: &&Violation| v.constraint_type == ConstraintType::Duration;
+        assert!(!rest.violations.iter().any(|v| short(&v)), "case {case}");
         kept += 1;
     }
     assert!(kept >= 15, "{kept} of 200 plans carried on");

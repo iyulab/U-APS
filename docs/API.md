@@ -589,6 +589,7 @@ var finalSchedule = session.ApplyEvents(events);
 ```csharp
 // 이미 시작한 공정은 그 자리에 두고 나머지를 둘레에 놓는다 (디스패칭만 읽는다)
 request.FixedAssignments = [new Assignment { OperationId = "O1", ResourceId = "M1", StartMs = start, EndMs = end }];
+// 구간이 작업과 셋업 매트릭스의 교체 시간을 담기에 짧으면 거절하거나 옮기지 않고 Violations 에 "Duration" 으로 알린다
 
 // 시간이 계획과 어긋났을 때 계획의 차례를 이어 간다 — 규칙 대신 계획이 정한 순서로 나머지를 놓는다
 // (DispatchingConfig · Algorithm 과 함께 쓰면 거절된다)
